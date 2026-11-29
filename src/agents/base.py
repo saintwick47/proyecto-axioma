@@ -16,6 +16,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 import asyncio
 import logging
+import tempfile
 from abc import ABC, abstractmethod
 from typing import Optional, Dict, Any, List, Generator
 from datetime import datetime, timezone
@@ -892,3 +893,46 @@ Responde de forma clara y concisa."""
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.close()
         return False
+
+
+# ═══════════════════════════════════════════════════════════════
+# Endurecimiento de operaciones del sistema (compartido)
+# ═══════════════════════════════════════════════════════════════
+_CLOSE_APP_PROTEGIDOS = frozenset({
+    "axioma", "rafael", "python", "python3", "python3.10", "python3.11", "python3.12",
+    "python3.13", "uvicorn", "gunicorn", "systemd", "systemd-logind", "init", "sh", "bash", "zsh",
+    "fish", "dash", "sudo", "su", "login", "sshd", "ssh", "dbus-daemon", "xorg", "xwayland",
+    "gnome-shell", "plasmashell", "kwin_x11", "kwin_wayland", "sddm", "gdm", "gdm3", "lightdm",
+    "pipewire", "pipewire-pulse", "wireplumber", "pulseaudio", "networkmanager", "dockerd",
+    "containerd", "cron",
+})
+
+
+def close_app_command(target: str) -> str:
+    """Comando pkill seguro; ValueError si el nombre es inválido o protegido."""
+    import re
+    import shlex
+    import sys
+    from pathlib import Path
+    nombre = str(target or "").strip().strip(".,!?:;")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", nombre):
+        raise ValueError(f"'{target}' no es un nombre de proceso válido para cerrar")
+    propios = {Path(sys.argv[0]).stem.lower(), Path(sys.executable).name.lower()}
+    if nombre.lower() in _CLOSE_APP_PROTEGIDOS or nombre.lower() in propios:
+        raise ValueError(f"'{nombre}' es un proceso protegido y no se cierra desde el chat")
+    return f"pkill -x -- {shlex.quote(nombre[:15])}"
+
+
+def carpeta_no_permitida(ruta) -> str | None:
+    """None si se puede crear; motivo si está fuera de home/proyecto/tmp o es oculta."""
+    from pathlib import Path
+    destino = Path(ruta).resolve()
+    for raiz in (Path.home().resolve(), Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()):
+        try:
+            rel = destino.relative_to(raiz)
+        except ValueError:
+            continue
+        if any(parte.startswith(".") for parte in rel.parts):
+            return "No creo carpetas ocultas desde el chat"
+        return None
+    return f"Solo creo carpetas dentro de tu home, del proyecto o de /tmp (no en {destino.parent})"

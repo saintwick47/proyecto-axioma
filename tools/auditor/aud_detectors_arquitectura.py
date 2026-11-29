@@ -109,6 +109,19 @@ _SECURITY_CHECKS = [
      "settings.allow_parallel_models (futuro paralelo)"),
     ("config/settings.py", "memory_ram_hard_ratio",
      "settings.memory_ram_hard_ratio (límite duro RAM)"),
+    # FASE 5 (2026-11-29) — aislamiento del host bridge y operaciones de sistema
+    ("src/agents/__init__.py", "SO_PEERCRED",
+     "host bridge: verificación SO_PEERCRED"),
+    ("src/agents/__init__.py", "_bridge_list_path_ok",
+     "host bridge: confinamiento de list_files"),
+    ("src/agents/base.py", "close_app_command",
+     "close_app: validación/protección de procesos"),
+    ("src/agents/base.py", "carpeta_no_permitida",
+     "create_folder: confinamiento de rutas"),
+    ("src/tools_mcp/tool_fs_implementations.py", "include_hidden",
+     "fs_list: ocultos excluidos por defecto"),
+    ("src/tools_mcp/tool_registry.py", "_EXT_NO_ABRIR",
+     "xdg-open: scripts/ejecutables rechazados"),
 ]
 
 # (patrón de regla, nombre de la regla) — en config/permissions.json

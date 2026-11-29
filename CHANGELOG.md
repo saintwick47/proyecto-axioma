@@ -3374,3 +3374,33 @@ Orden ejecutado según feedback: 0 (fix bug) → B mínimo (write-path) → 1
   pestaña del navegador; el bridge del host también está montado en el servicio `voz`.
 - Verificado en el contenedor: “Abrí lutris” → `system_control`; captura → `system_control`;
   búsqueda → `system_control`; bridge responde desde el contenedor. Suite 28/28, auditor 68, gate ✅.
+
+### Revisión de seguridad del sistema (2026-11-29)
+
+- Bridge del host: solo delega operaciones de escritorio; directorio por UID 0750, socket 0660 sin
+  ventana de umask, `SO_PEERCRED`, límite de línea y timeout. Las operaciones de archivos quedan
+  locales al entorno que las pide.
+- `close_app`: valida nombre, protege AXIOMA/shell/servicios y trunca a 15 caracteres.
+- `create_folder`: confinada a home, proyecto y `/tmp`; rechaza carpetas ocultas.
+- `xdg-open` de rutas: rechaza `.desktop`, scripts y archivos ejecutables.
+- Fallback semántico: usa `OllamaClient.chat` (contexto/keep-alive coherentes) en vez de un POST
+  directo.
+- Verificado: suite 28/28, auditor 68, ruff y gate ✅. El gold heldout semántico queda pendiente de
+  medir con Ollama.
+
+### Listado de archivos del host (Opción B, 2026-11-29)
+
+- El bridge delega `list_files` (solo lectura) para que “listá mis Descargas” funcione desde Docker;
+  escritura, borrado y movimiento siguen locales al contenedor.
+- Verificado desde el contenedor: `/usuario/Descargas` lista 22 elementos; `read_file` sigue
+  local.
+
+### Confinamiento de `list_files` en el bridge (2026-11-29)
+
+- `list_files` se valida en el **servidor** del bridge: solo home, proyecto y `/tmp`, resolviendo la
+  ruta real, sin componentes ocultos ni `..`/symlinks que escapen.
+- `fs_list` excluye archivos ocultos por defecto (`include_hidden=False`).
+- Auditor: nuevos checks de `SO_PEERCRED`, confinamiento de listado, `close_app`, `create_folder`,
+  ocultos y rechazo de scripts.
+- Verificado desde el bridge: `/etc`, `/`, `.ssh` y `~/Descargas/../.ssh` rechazados; `~/Descargas`
+  listado; suite 28/28, auditor 68, gate ✅.

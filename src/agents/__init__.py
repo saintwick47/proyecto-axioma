@@ -9,6 +9,7 @@
 # ═══════════════════════════════════════════════════════════════
 # ✅ CORREGIDO: Orchestrator eliminado completamente — usa src.core.dispatcher
 
+import os
 from typing import Any, Dict, List
 
 __version__ = "0.0.8"
@@ -195,15 +196,31 @@ def health_check() -> Dict[str, bool]:
 # ═══════════════════════════════════════════════════════════════
 
 
+# ✅ 2026-11-28 (revisión de seguridad del bridge): el host solo ejecuta órdenes de ESCRITORIO.
+# Antes el servidor corría `SystemAgent.execute` con cualquier texto: leer/escribir/mover/borrar
+# archivos del equipo quedaban al alcance de quien llegara al socket (y de la UI web del contenedor).
+# Lo demás (listar/leer/escribir…) responde `local=True` y el cliente lo resuelve en su propio entorno.
+_BRIDGE_OPS_ESCRITORIO = frozenset({
+    "open_app", "close_app", "take_screenshot", "create_folder",
+    "run_program", "browser_search", "set_volume", "list_files",
+})
+_BRIDGE_MAX_BYTES = 1_048_576
+
+
+def _bridge_default_path() -> str:
+    """Socket por UID: /tmp/axioma-host-<uid> no puede ser precreado por otro usuario."""
+    return f"/tmp/axioma-host-{os.getuid()}/bridge.sock"
+
+
 def host_bridge_request(text: str, timeout: float = 90.0):
-    """Cliente del bridge del host. Devuelve dict o None si no hay bridge."""
+    """Cliente del bridge del host. Devuelve dict, o None si no hay bridge o la orden no se delega."""
     import json
     import os
     import socket
 
     if os.environ.get("AXIOMA_HOST_BRIDGE_SERVER"):
         return None
-    path = os.environ.get("AXIOMA_HOST_BRIDGE_SOCKET", "/tmp/axioma-host/bridge.sock")
+    path = os.environ.get("AXIOMA_HOST_BRIDGE_SOCKET") or _bridge_default_path()
     if not os.path.exists(path):
         return None
     try:
@@ -212,32 +229,76 @@ def host_bridge_request(text: str, timeout: float = 90.0):
             sock.connect(path)
             sock.sendall((json.dumps({"text": text}, ensure_ascii=False) + "\n").encode())
             data = b""
-            while not data.endswith(b"\n"):
+            while not data.endswith(b"\n") and len(data) < _BRIDGE_MAX_BYTES:
                 chunk = sock.recv(65536)
                 if not chunk:
                     break
                 data += chunk
-        return json.loads(data.decode()) if data else None
-    except (OSError, ValueError, json.JSONDecodeError):
+        resp = json.loads(data.decode()) if data else None
+    except (OSError, ValueError):
         return None
+    if isinstance(resp, dict) and resp.get("local"):
+        return None
+    return resp
+
+
+def _bridge_list_path_ok(target: str) -> bool:
+    """Solo home/proyecto//tmp, sin componentes ocultos ni escapes por symlink/.."""
+    import tempfile
+    from pathlib import Path
+    destino = Path(str(target or ".")).expanduser().resolve()
+    for raiz in (Path.home().resolve(), Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()):
+        try:
+            rel = destino.relative_to(raiz)
+        except ValueError:
+            continue
+        return not any(parte.startswith(".") for parte in rel.parts)
+    return False
+
+
+def _validar_directorio_bridge(carpeta) -> bool:
+    """El directorio del socket debe ser real, del usuario actual y no un symlink."""
+    import os
+    import stat
+    from pathlib import Path
+    carpeta = Path(carpeta)
+    st = os.lstat(carpeta)
+    return (not stat.S_ISLNK(st.st_mode) and stat.S_ISDIR(st.st_mode)
+            and st.st_uid == os.getuid())
 
 
 def host_bridge_server(socket_path: str | None = None) -> int:
-    """Servidor del host: ejecuta SystemAgent con DISPLAY/apps reales."""
+    """Servidor del host: ejecuta SystemAgent con DISPLAY/apps reales (solo órdenes de escritorio)."""
     import json
     import logging
     import os
+    import socket
     import socketserver
+    import struct
+    import sys
     from pathlib import Path
 
     os.environ["AXIOMA_HOST_BRIDGE_SERVER"] = "1"
-    socket_path = socket_path or os.environ.get(
-        "AXIOMA_HOST_BRIDGE_SOCKET", "/tmp/axioma-host/bridge.sock")
-    Path(socket_path).parent.mkdir(parents=True, exist_ok=True)
+    socket_path = socket_path or os.environ.get("AXIOMA_HOST_BRIDGE_SOCKET") or _bridge_default_path()
+    carpeta = Path(socket_path).parent
+    carpeta.mkdir(mode=0o750, parents=True, exist_ok=True)
+    # /tmp es compartido: un directorio preexistente de otro usuario o un symlink permitiría
+    # interponer el socket. Solo se acepta un directorio propio.
+    if not _validar_directorio_bridge(carpeta):
+        print(f"AXIOMA host bridge: '{carpeta}' no es un directorio propio "
+              "(symlink u otro usuario); abortando.", file=sys.stderr, flush=True)
+        return 1
+    os.chmod(carpeta, 0o750)
     try:
         Path(socket_path).unlink()
     except FileNotFoundError:
         logging.getLogger(__name__).debug("host bridge: socket previo inexistente")
+
+    # Usuarios que pueden conectarse: el dueño y root (el contenedor corre como root); se pueden
+    # sumar otros uid con AXIOMA_HOST_BRIDGE_UIDS="1000,1001".
+    permitidos = {os.getuid(), 0} | {
+        int(u) for u in os.environ.get("AXIOMA_HOST_BRIDGE_UIDS", "").split(",")
+        if u.strip().isdigit()}
 
     from src.agents.system_agent import SystemAgent
     from src.domain.entities import Message
@@ -245,13 +306,30 @@ def host_bridge_server(socket_path: str | None = None) -> int:
     agent = SystemAgent()
 
     class _Handler(socketserver.StreamRequestHandler):
+        timeout = 120
+
         def handle(self) -> None:
             try:
-                req = json.loads(self.rfile.readline().decode() or "{}")
-                msg = Message(content=req.get("text", ""))
-                result = agent.execute(msg, session_id=req.get("session_id", "host-bridge"))
-                payload = {"success": bool(result.success), "content": result.content or "",
-                           "error": result.error}
+                if hasattr(socket, "SO_PEERCRED"):
+                    cred = self.connection.getsockopt(
+                        socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+                    _pid, uid, _gid = struct.unpack("3i", cred)
+                    if uid not in permitidos:
+                        raise PermissionError(f"uid {uid} no autorizado")
+                req = json.loads(self.rfile.readline(_BRIDGE_MAX_BYTES).decode() or "{}")
+                texto = str(req.get("text", ""))
+                operacion, _params = agent._parse_intent(texto)
+                if operacion not in _BRIDGE_OPS_ESCRITORIO:
+                    payload = {"success": False, "content": "", "local": True,
+                               "error": f"host-bridge: '{operacion}' no se delega al host"}
+                elif operacion == "list_files" and not _bridge_list_path_ok(_params.get("target", "")):
+                    payload = {"success": False, "content": "❌ Solo listo archivos dentro de tu home, del proyecto o de /tmp (sin ocultos).",
+                               "error": "host-bridge: list_files fuera de zona permitida"}
+                else:
+                    msg = Message(content=texto)
+                    result = agent.execute(msg, session_id=req.get("session_id", "host-bridge"))
+                    payload = {"success": bool(result.success), "content": result.content or "",
+                               "error": result.error}
             except Exception as exc:  # el bridge no debe caerse por una orden
                 payload = {"success": False, "content": "", "error": f"host-bridge: {exc}"}
             self.wfile.write((json.dumps(payload, ensure_ascii=False) + "\n").encode())
@@ -259,7 +337,13 @@ def host_bridge_server(socket_path: str | None = None) -> int:
     class _Server(socketserver.ThreadingUnixStreamServer):
         daemon_threads = True
 
-    with _Server(socket_path, _Handler) as server:
+    # umask restrictivo ANTES de crear el socket: nace 0660, sin ventana de mundo-conectable.
+    anterior = os.umask(0o117)
+    try:
+        server = _Server(socket_path, _Handler)
+    finally:
+        os.umask(anterior)
+    with server:
         os.chmod(socket_path, 0o660)
         print(f"AXIOMA host bridge escuchando en {socket_path}", flush=True)
         server.serve_forever()

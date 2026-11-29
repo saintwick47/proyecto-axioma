@@ -182,7 +182,7 @@ El chat y Rafael comparten `SystemAgent`:
 - Ejecutar `ollama`/`dsh`/`harness` con allowlist.
 
 En Docker, el contenedor delega estas órdenes al host mediante
-`/tmp/axioma-host/bridge.sock`; el host inicia el bridge con `python main.py --host-bridge`.
+`/tmp/axioma-host-<uid>/bridge.sock` en el host; el host inicia el bridge con `python main.py --host-bridge`.
 Rafael clasifica estas frases como `system_control` y el servicio `voz` monta el mismo socket.
 Límite actual: una intención por mensaje.
 

@@ -117,7 +117,7 @@ docker compose logs -f voz                  # ver cómo va
 
 Rafael usa el mismo `SystemAgent` que el chat: abrir programas/juegos, explorador, capturas,
 carpetas, navegador y ejecutar Ollama/Harness. Cuando corre **en el contenedor**, necesita el
-bridge del host; el servicio `voz` ya monta `/tmp/axioma-host`:
+bridge del host; el servicio `voz` ya monta `/tmp/axioma-host` (socket interno del contenedor):
 
 ```bash
 # en el equipo, con sesión gráfica

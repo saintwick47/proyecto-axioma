@@ -20,7 +20,7 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Optional, Tuple
-from src.agents.base import BaseAgent, AgentResult
+from src.agents.base import BaseAgent, AgentResult, carpeta_no_permitida, close_app_command
 from src.core.promotion_gate import get_promotion_gate
 from src.domain.entities import Message
 logger = logging.getLogger(__name__)
@@ -583,15 +583,21 @@ class SystemAgent(BaseAgent):
                     error=None if success else text,
                 )
             # ✅ v1.2.1: _build_command() retorna str (contrato con terminal_exec schema)
-            command = self._build_command(operation, params)
-
+            try:
+                command = self._build_command(operation, params)
+            except ValueError as _ve:
+                _msg = str(_ve)
+                return AgentResult(success=False, content=f"❌ {_msg}",
+                                   agent_type=self.AGENT_TYPE, model_used="system",
+                                   task_type=task_type,
+                                   latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+                                   error=_msg)
             # ✅ Log comando construido
             if dl:
                 dl.log_event("SYSTEM_AGENT", f"Executing: {operation}", level="INFO", extra={
                     "command": command,
                     "target": params.get("target", ""),
                 })
-
             # ✅ v1.2.1: enviar command= (str) — el schema de terminal_exec requiere command:str
             # SecureTerminalTool._run() hace shlex.split() internamente antes del sandbox
             result = self.execute_tool_sync(
@@ -599,11 +605,9 @@ class SystemAgent(BaseAgent):
                 command=command,  # ← str, como el schema espera
                 timeout=10.0,
             )
-
             # ✅ v1.3.0 FIX: ver _unpack_tool_result — antes bool(result)/str(result)
             # para un ToolResult siempre daban True/repr, nunca el fallo real.
             success, output = self._unpack_tool_result(result)
-
             # ✅ Log resultado
             if dl:
                 dl.log_agent_execution(
@@ -614,7 +618,6 @@ class SystemAgent(BaseAgent):
                     success=success,
                     error=None if success else output,
                 )
-
             return AgentResult(
                 success=success,
                 content=f"✅ {operation}: {output}" if success else f"❌ {operation} falló",
@@ -624,10 +627,8 @@ class SystemAgent(BaseAgent):
                 latency_ms=round((time.perf_counter() - t0) * 1000, 2),
                 error=None if success else output,
             )
-
         except Exception as e:
             logger.error(f"[SystemAgent] Error en {operation}: {e}")
-
             # ✅ Log error detallado
             if dl:
                 dl.log_error(
@@ -648,7 +649,6 @@ class SystemAgent(BaseAgent):
                     success=False,
                     error=str(e),
                 )
-
             return AgentResult(
                 success=False,
                 content=f"Error ejecutando {operation}",
@@ -658,7 +658,6 @@ class SystemAgent(BaseAgent):
                 latency_ms=round((time.perf_counter() - t0) * 1000, 2),
                 error=str(e),
             )
-
     def _take_screenshot_via_engine(self) -> Optional[str]:
         """
         ✅ FIX Fase 0: captura vía ScreenCaptureEngine (Grim/Spectacle/Scrot/PIL
@@ -669,23 +668,18 @@ class SystemAgent(BaseAgent):
         try:
             import base64
             from src.multimodal.screen_capture_engine import ScreenCaptureEngine
-
             if not hasattr(self, "_screen_capture_engine") or self._screen_capture_engine is None:
                 self._screen_capture_engine = ScreenCaptureEngine()
-
             frame = self._screen_capture_engine.capture_sync()
             if frame is None or not frame.image_b64:
                 return None
-
             out_path = "/tmp/axioma_screenshot.png"
             with open(out_path, "wb") as f:
                 f.write(base64.b64decode(frame.image_b64))
-
             return f"✅ take_screenshot: Screenshot guardado en {out_path} (backend={frame.backend_used})"
         except Exception as e:
             logger.error(f"[SystemAgent] _take_screenshot_via_engine error: {e}")
             return None
-
     def _grounding_check(self, operation: str, params: dict) -> Tuple[bool, str]:
         """
         [D1] Verifica que params no contengan path traversal ni pipes peligrosos.
@@ -693,19 +687,18 @@ class SystemAgent(BaseAgent):
         """
         import re
         target = str(params.get("target", ""))
-
-        # Path traversal: ../ o ~ al inicio de target
-        if re.search(r'(\.\.[/\\]|^~)', target):
+        if operation == "list_files":
+            from src.agents.base import carpeta_no_permitida
+            _motivo = carpeta_no_permitida(Path(target).expanduser())
+            if _motivo:
+                return False, _motivo
+            return True, ""
             return False, f"Operación denegada: path traversal detectado en target='{target}'"
-
         # Shell injection: pipes, punto y coma, doble ampersand
         if re.search(r'[|;&]', target):
             return False, f"Operación denegada: caracteres peligrosos en target='{target}'"
-
         return True, ""
-
     _STOPWORDS = {"el", "la", "los", "las", "un", "una", "mi", "de", "por", "favor"}
-
     def _parse_intent(self, query: str):
         """
         Extrae operación y parámetros del query.
@@ -915,6 +908,13 @@ class SystemAgent(BaseAgent):
                                        model_used="system", task_type=task_type,
                                        latency_ms=round((time.perf_counter() - t0) * 1000, 2), error=msg)
                 ruta = Path(target).expanduser()
+                _motivo = carpeta_no_permitida(ruta)
+                if _motivo:
+                    return AgentResult(success=False, content=f"❌ {_motivo}",
+                                       agent_type=self.AGENT_TYPE, model_used="system",
+                                       task_type=task_type,
+                                       latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+                                       error=_motivo)
                 try:
                     ruta.mkdir(parents=True, exist_ok=True)
                 except OSError as exc:
@@ -989,7 +989,7 @@ class SystemAgent(BaseAgent):
         # procesos) y en `pactl` metía argumentos de más. `shlex.quote` no agrega comillas cuando no
         # hacen falta (ej. `firefox`, `50%`), así que el caso normal queda igual.
         commands = {
-            "close_app":       f"pkill -x -- {shlex.quote(target)}",
+            "close_app":       close_app_command(target),
             "set_volume":      f"pactl set-sink-volume @DEFAULT_SINK@ {shlex.quote(str(target) + '%')}",
             "read_clipboard":  "wl-paste",
             "write_clipboard": f"wl-copy {shlex.quote(target)}",

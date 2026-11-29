@@ -174,7 +174,7 @@ En el **host** (con tu usuario y `DISPLAY`), una vez por sesión:
 
 ```bash
 python main.py --host-bridge
-# deja el proceso corriendo; escucha en /tmp/axioma-host/bridge.sock
+# deja el proceso corriendo; el host crea /tmp/axioma-host-<tu uid>/bridge.sock
 ```
 
 Después, en el proyecto:
@@ -183,9 +183,9 @@ Después, en el proyecto:
 docker compose up -d --build
 ```
 
-El socket se monta en `/tmp/axioma-host`; el chat del contenedor delega las órdenes de sistema al
-host y mantiene el fallback local si el bridge no está disponible. El bridge solo acepta las
-operaciones de `SystemAgent` (allowlist), no comandos de shell arbitrarios.
+El contenedor lo ve como `/tmp/axioma-host/bridge.sock`; el chat delega las órdenes de sistema al host.
+El bridge acepta operaciones de escritorio y `list_files` de solo lectura, confinado a home/proyecto/
+`/tmp` y sin ocultos; escritura/borrado/movimiento quedan locales, y no hay shell arbitrario.
 
 ### Órdenes de sistema y Rafael
 

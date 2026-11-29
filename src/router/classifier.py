@@ -136,6 +136,18 @@ Ejemplos:
 Pedido: "{q}"
 Respondé SOLO JSON: {{"task_type":"<categoria>","confidence":0.0}}"""
 
+_SEM_CLIENT: Any = None
+
+
+def _semantic_client() -> Any:
+    """Cliente Ollama compartido del fallback semántico (import diferido: evita ciclos)."""
+    global _SEM_CLIENT
+    if _SEM_CLIENT is None:
+        from src.llm.client import OllamaClient
+        _SEM_CLIENT = OllamaClient()
+    return _SEM_CLIENT
+
+
 class IntentClassifier(ClassifierExternalDataMixin):
     """
     Facade orquestador para clasificación de intenciones con APIs externas.
@@ -574,23 +586,23 @@ class IntentClassifier(ClassifierExternalDataMixin):
                 and len((text or "").split()) >= 5)
 
     def _classify_by_semantic(self, text: str) -> tuple[str | None, float]:
-        """Fallback semántico acotado; no reemplaza rutas duras ni keywords claras."""
+        """Fallback semántico acotado; no reemplaza rutas duras ni keywords claras.
+
+        ✅ 2026-11-28 (revisión): antes hacía un POST directo a /api/chat SIN `num_ctx` ni
+        `keep_alive`. Ollama usaba su contexto por defecto, distinto del que el modelo ya tenía
+        cargado (ISSUE-086: un contexto distinto recarga el modelo y descarta el KV), así que parte
+        de los ~12 s era recarga y el siguiente turno de chat perdía su caché de prefijo. Ahora pasa
+        por `OllamaClient.chat`, que fija `num_ctx` monotónico, `keep_alive`, el flag de thinking y
+        el circuit breaker, igual que el resto del sistema."""
         try:
-            import httpx
             import json as _json
             import re as _re
             prompt = _SEMANTIC_PROMPT.format(cats=", ".join(_SEMANTIC_CATS), q=text)
-            payload = {
-                "model": settings.llm_default_model,
-                "messages": [{"role": "user", "content": prompt}],
-                "stream": False,
-                "think": False,
-                "options": {"temperature": 0.0, "num_predict": 60},
-            }
-            with httpx.Client(timeout=20.0) as client:
-                resp = client.post(f"{settings.ollama_host}/api/chat", json=payload)
-                resp.raise_for_status()
-                raw = (resp.json().get("message", {}).get("content") or "").strip()
+            res = _semantic_client().chat(
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.0, timeout=20, task_type="semantic_router", max_tokens=60,
+            )
+            raw = (getattr(res, "content", "") or "").strip()
             raw = _re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=_re.M).strip()
             parsed = _json.loads(raw)
             task = str(parsed.get("task_type", "")).strip()
@@ -601,7 +613,6 @@ class IntentClassifier(ClassifierExternalDataMixin):
         except Exception as exc:
             logger.debug("[classifier] fallback semántico no disponible: %s", exc)
         return None, 0.0
-
 
     def _classify_by_llm(self, text: str) -> Tuple[Optional[str], float]:
         """

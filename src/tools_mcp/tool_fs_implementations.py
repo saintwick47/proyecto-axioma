@@ -205,12 +205,14 @@ class FsListTool(BaseTool):
             ToolParam("path", "str", "Directorio a listar"),
             ToolParam("pattern", "str", "Patrón glob de filtro, ej: '*.py'", required=False, default="*"),
             ToolParam("recursive", "bool", "Si True, lista recursivamente", required=False, default=False),
+            ToolParam("include_hidden", "bool", "Incluir archivos ocultos", required=False, default=False),
         ],
         returns="str — lista de archivos con metadatos",
         tags=["filesystem", "read"],
     )
 
-    def _run(self, path: str = ".", pattern: str = "*", recursive: bool = False, **kwargs: Any) -> ToolResult:
+    def _run(self, path: str = ".", pattern: str = "*", recursive: bool = False,
+             include_hidden: bool = False, **kwargs: Any) -> ToolResult:
         t0 = time.perf_counter()
         try:
             p = Path(path).expanduser().resolve()
@@ -230,6 +232,13 @@ class FsListTool(BaseTool):
             glob_fn = p.rglob if recursive else p.glob
             entries = []
             for item in sorted(glob_fn(pattern)):
+                if not include_hidden:
+                    try:
+                        rel = item.relative_to(p)
+                    except ValueError:
+                        rel = Path(item.name)
+                    if any(parte.startswith(".") for parte in rel.parts):
+                        continue
                 stat = item.stat()
                 # ✅ NUEVO (agente filesystem): kind distingue texto/programa/
                 # binario — ver _classify_kind() en este módulo.

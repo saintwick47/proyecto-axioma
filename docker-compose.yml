@@ -68,6 +68,7 @@ services:
       # ✅ 2026-10-07: hasta hoy esta bandera se declaraba y NADIE la leía (el comentario prometía una
       # desactivación que no existía: ver tests/test_axioma_30_audio_opcional.py).
       AXIOMA_SIN_AUDIO: "1"
+      AXIOMA_HOST_BRIDGE_SOCKET: "/tmp/axioma-host/bridge.sock"
       # Lo que baja HuggingFace (el modelo de embeddings: medido 4,3 GB) va a `cache/`, que es volumen.
       HF_HOME: "/app/cache/huggingface"
     volumes:
@@ -87,7 +88,7 @@ services:
       # La configuración es la del usuario y se puede editar sin recompilar.
       - ./config:/app/config
       # Host bridge: socket Unix creado por `python main.py --host-bridge` en el equipo.
-      - /tmp/axioma-host:/tmp/axioma-host
+      - /tmp/axioma-host-${AXIOMA_UID:-1000}:/tmp/axioma-host
     healthcheck:
       test: ["CMD", "python", "-m", "src.core.preflight", "--json"]
       interval: 60s
@@ -121,6 +122,7 @@ services:
       # En Docker Desktop el equipo se alcanza con este nombre, no con 127.0.0.1.
       OLLAMA_HOST: "http://${AXIOMA_OLLAMA_HOST:-host.docker.internal:11434}"
       AXIOMA_SIN_AUDIO: "1"
+      AXIOMA_HOST_BRIDGE_SOCKET: "/tmp/axioma-host/bridge.sock"
       # Lo que baja HuggingFace (el modelo de embeddings: medido 4,3 GB) va a `cache/`, que es volumen.
       HF_HOME: "/app/cache/huggingface"
     volumes:
@@ -134,7 +136,7 @@ services:
       - ./cache:/app/cache
       - ./config:/app/config
       # Host bridge: socket Unix creado por `python main.py --host-bridge` en el equipo.
-      - /tmp/axioma-host:/tmp/axioma-host
+      - /tmp/axioma-host-${AXIOMA_UID:-1000}:/tmp/axioma-host
     extra_hosts:
       - "host.docker.internal:host-gateway"    # Linux: hace que el nombre resuelva al equipo
 
@@ -182,6 +184,7 @@ services:
       # ✅ 2026-10-07: el UID del equipo, no 1000 fijo. Medido: con un UID distinto, el socket no
       # existe y la voz no arranca aunque los dispositivos estén bien.
       PULSE_SERVER: "unix:/run/user/${AXIOMA_UID:-1000}/pulse/native"
+      AXIOMA_HOST_BRIDGE_SOCKET: "/tmp/axioma-host/bridge.sock"
     volumes:
       - ./data:/app/data
       # ✅ Registros PROPIOS del servicio de voz: van a `data/registros_voz/` en el equipo, no a
@@ -191,7 +194,7 @@ services:
       - ./data/registros_voz:/app/logs
       - ./config:/app/config
       # Host bridge: Rafael también abre apps/capturas/carpetas del equipo.
-      - /tmp/axioma-host:/tmp/axioma-host
+      - /tmp/axioma-host-${AXIOMA_UID:-1000}:/tmp/axioma-host
       # El servidor de sonido del equipo (PipeWire/PulseAudio): es la vía que FUNCIONA para
       # capturar (medido: abrir la placa directo da "Invalid sample rate"). Ajustá el 1000 si tu
       # usuario tiene otro id (`id -u`).

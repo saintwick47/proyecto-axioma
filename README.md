@@ -133,8 +133,10 @@ python main.py --host-bridge
 docker compose up -d --build
 ```
 
-El bridge escucha en `/tmp/axioma-host/bridge.sock`, monta ese socket en el contenedor y sólo
-acepta las operaciones de sistema de AXIOMA (no es un shell libre). Si no está corriendo, el chat
+El bridge escucha en `/tmp/axioma-host-<uid>/bridge.sock` en el host, monta ese socket en el contenedor y sólo
+acepta operaciones de escritorio de AXIOMA (abrir/cerrar apps, capturas, carpetas, navegador,
+ejecutar Ollama/Harness) y **listado de archivos de solo lectura**, limitado a tu home, al proyecto y
+`/tmp`, sin rutas ocultas; no expone escritura, borrado ni movimiento. Si no está corriendo, el chat
 sigue funcionando con las funciones que no dependen del escritorio.
 
 ## Tus datos y tu privacidad

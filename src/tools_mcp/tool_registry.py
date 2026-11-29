@@ -20,10 +20,8 @@ import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Type
-
 if TYPE_CHECKING:  # ✅ ISSUE-098: solo anotación
     from src.domain.types import RuntimeMode
-
 from .tool_base import (
     BaseTool,
     ToolNotFoundError,
@@ -32,7 +30,6 @@ from .tool_base import (
     ToolSchema,
     ToolParam,
 )
-
 # ── Import desde tool_implementations (refactorización 50/50) ────
 from .tool_implementations import (
     # Adapters — APIs externas
@@ -60,9 +57,7 @@ from .tool_implementations import (
     FsMoveTool,
     FsSearchTool,   # ✅ plan_rafael (2026-08-31): búsqueda por nombre
 )
-
 logger = logging.getLogger(__name__)
-
 # ── Import seguro de SandboxExecutor ─────────────────────────────
 try:
     from .sandbox import SandboxExecutor, SandboxConfig, SandboxResult
@@ -73,7 +68,6 @@ except ImportError:
     SandboxConfig = None
     SandboxResult = None
     logger.warning("SandboxExecutor no disponible — usando fallback seguro")
-
 # ── Import seguro de WorkspaceManageTool (v1.5.0) ──────────────
 try:
     from .tools.workspace_tool import WorkspaceManageTool
@@ -82,22 +76,18 @@ except ImportError:
     _WORKSPACE_TOOL_AVAILABLE = False
     WorkspaceManageTool = None
     logger.debug("WorkspaceManageTool no disponible")
-
 # ============================================================================
 # TERMINAL TOOL — ✅ v1.5.1: shlex.split() ANTES del sandbox
 # ============================================================================
 class SecureTerminalTool(BaseTool):
     """
     Ejecuta un comando bash en el sistema CON SANDBOX SEGURO.
-
     ✅ v0.4.1: Usa SandboxExecutor en lugar de subprocess con shell=True
     ✅ v1.5.1: Convierte command:str → args:List[str] via shlex.split()
                antes de pasar al sandbox. Resuelve SECURITY_VIOLATION.
-
     Contrato de entrada:
     - command: str — comando bash como string (compatible con schema ToolParam)
     - Internamente convertido a List[str] via shlex.split() antes del sandbox
-
     Fallback: Si sandbox.py no está disponible, usa modo seguro con:
     - shlex.split() para parsear comando
     - Blocklist estricta de comandos peligrosos
@@ -561,11 +551,20 @@ def _start_prereq(name: str) -> None:
         logger.debug('[open_app] no pude iniciar prereq', exc_info=True)
 
 
+_EXT_NO_ABRIR = frozenset({
+    ".desktop", ".sh", ".bash", ".zsh", ".py", ".pl", ".rb", ".php", ".appimage", ".run", ".bin",
+    ".jar", ".exe", ".bat", ".cmd", ".ps1", ".so", ".deb", ".rpm", ".service", ".timer",
+})
+
+
 def _open_path(path_text: str):
-    """Abre una carpeta/archivo existente con el gestor de archivos."""
+    """Abre una carpeta/archivo de datos existente con el gestor de archivos."""
     p = Path(path_text).expanduser()
     if not p.exists():
         return None, None, f"No encuentro la ruta '{path_text}'"
+    if p.is_file() and (p.suffix.lower() in _EXT_NO_ABRIR or os.access(p, os.X_OK)):
+        return None, None, (f"No abro '{p.name}' desde el chat: es un script/ejecutable. "
+                            "Abrilo vos o pedime que lo edite.")
     if shutil.which("xdg-open"):
         return "xdg-open", str(p), ""
     return None, None, "No hay xdg-open disponible para abrir rutas"
@@ -654,9 +653,11 @@ class SysOpenAppTool(BaseTool):
             raw = target.split(" ", 1)[1].strip()
             if not raw.startswith(("/", "~")):
                 raw = str(Path.home() / raw)
-            return ("xdg-open", raw, None, "") if shutil.which("xdg-open") else (None, None, None, "No hay xdg-open")
+            _cmd, _arg, _err = _open_path(raw)
+            return _cmd, _arg, None, _err
         if target_lower.startswith(("/", "~/", "./", "../")):
-            return ("xdg-open", str(Path(target).expanduser()), None, "") if shutil.which("xdg-open") else (None, None, None, "No hay xdg-open")
+            _cmd, _arg, _err = _open_path(target)
+            return _cmd, _arg, None, _err
         if target_lower in _BROWSER_ALIASES:
             apps = _detect_installed_apps()
             if not apps:

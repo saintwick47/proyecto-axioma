@@ -686,3 +686,128 @@ def test_router_cache_close_es_seguro_e_idempotente(tmp_path):
     cache.close()
     cache.close()
     assert cache._l2_db is None
+
+
+def test_close_app_rechaza_procesos_protegidos_y_trunca(tmp_path):
+    import pytest
+    from src.agents.base import close_app_command
+
+    for nombre in ("python", "bash", "systemd", "sshd", "axioma"):
+        with pytest.raises(ValueError):
+            close_app_command(nombre)
+    assert close_app_command("google-chrome-stable") == "pkill -x -- google-chrome-s"
+
+
+def test_create_folder_confinada_a_zonas_permitidas(tmp_path):
+    from src.agents.base import carpeta_no_permitida
+
+    assert carpeta_no_permitida(tmp_path / "ok") is None
+    assert carpeta_no_permitida(tmp_path / ".oculta") is not None
+    assert carpeta_no_permitida("/etc/axioma_test") is not None
+
+
+def test_open_path_no_lanza_desktop_ni_scripts(tmp_path):
+    from src.tools_mcp.tool_registry import _open_path
+
+    script = tmp_path / "x.desktop"
+    script.write_text("[Desktop Entry]\nExec=true\n", encoding="utf-8")
+    assert _open_path(str(script))[0] is None
+    carpeta = tmp_path / "datos"
+    carpeta.mkdir()
+    assert _open_path(str(carpeta))[0] == "xdg-open"
+
+
+def test_bridge_rechaza_symlink_y_acepta_directorio_propio(tmp_path):
+    from src.agents import _validar_directorio_bridge
+
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    assert _validar_directorio_bridge(real) is True
+    assert _validar_directorio_bridge(link) is False
+
+
+def test_bridge_cliente_respeta_local_true(monkeypatch, tmp_path):
+    import json
+    import socket
+    import threading
+    from src.agents import host_bridge_request
+
+    sock_path = tmp_path / "bridge.sock"
+
+    def _servidor():
+        srv = socket.socket(socket.AF_UNIX)
+        srv.bind(str(sock_path))
+        srv.listen(1)
+        conn, _ = srv.accept()
+        conn.recv(4096)
+        conn.sendall((json.dumps({"local": True, "success": False, "error": "local"}) + "\n").encode())
+        conn.close()
+        srv.close()
+
+    hilo = threading.Thread(target=_servidor, daemon=True)
+    hilo.start()
+    for _ in range(100):
+        if sock_path.exists():
+            break
+        import time
+        time.sleep(0.01)
+    monkeypatch.setenv("AXIOMA_HOST_BRIDGE_SOCKET", str(sock_path))
+    monkeypatch.delenv("AXIOMA_HOST_BRIDGE_SERVER", raising=False)
+    assert host_bridge_request("listá archivos") is None
+    hilo.join(timeout=2)
+
+
+def test_close_app_rechaza_nombres_invalidos_y_propio():
+    import sys
+    import pytest
+    from pathlib import Path
+    from src.agents.base import close_app_command
+
+    for malo in ("", "a b", "firefox; ls", "$(id)", "-9", "../x"):
+        with pytest.raises(ValueError):
+            close_app_command(malo)
+    propio = Path(sys.executable).name
+    with pytest.raises(ValueError):
+        close_app_command(propio)
+
+
+def test_open_path_rechaza_sh_y_ejecutable(tmp_path):
+    from src.tools_mcp.tool_registry import _open_path
+
+    sh = tmp_path / "script.sh"
+    sh.write_text("echo hola\n", encoding="utf-8")
+    assert _open_path(str(sh))[0] is None
+    exe = tmp_path / "binario"
+    exe.write_text("#!/bin/sh\n", encoding="utf-8")
+    exe.chmod(0o755)
+    assert _open_path(str(exe))[0] is None
+
+
+def test_bridge_list_path_guard():
+    from src.agents import _bridge_list_path_ok
+
+    assert _bridge_list_path_ok("~/Descargas") is True
+    assert _bridge_list_path_ok("/tmp") is True
+    for malo in ("/etc", "/", "~/.ssh", "~/Descargas/../.ssh"):
+        assert _bridge_list_path_ok(malo) is False
+
+
+def test_fs_list_oculta_archivos_ocultos(tmp_path):
+    from src.tools_mcp.tool_fs_implementations import FsListTool
+
+    (tmp_path / "visible.txt").write_text("x", encoding="utf-8")
+    (tmp_path / ".oculto").write_text("x", encoding="utf-8")
+    out = FsListTool()._run(path=str(tmp_path)).output
+    assert "visible.txt" in out
+    assert ".oculto" not in out
+    assert ".oculto" in FsListTool()._run(path=str(tmp_path), include_hidden=True).output
+
+
+def test_grounding_list_files_permite_home_rechaza_etc_y_ocultos():
+    from src.agents.system_agent import SystemAgent
+    s = SystemAgent.__new__(SystemAgent)
+    assert s._grounding_check("list_files", {"target": "~/Descargas"})[0] is True
+    for malo in ("/etc", "/", "~/.ssh", "~/Descargas/../.ssh"):
+        assert s._grounding_check("list_files", {"target": malo})[0] is False
