@@ -3415,3 +3415,13 @@ Orden ejecutado según feedback: 0 (fix bug) → B mínimo (write-path) → 1
 - Errores reales: 3 pedidos de código que caen en `document_analysis`/`quality_validation`, una
   consulta de horario en `time_query`, una noticia en `web_search` y una carta en
   `content_creation`; no hay fuga de `general_chat`.
+
+### Fase 3 acotada: grounding en el último usuario (2026-11-29)
+
+- El bloque de `web_search` ya no se inyecta en `messages[0]` (system): va al último mensaje
+  `user`, así el prefijo system+historial queda estable para el caché de prefijos de Ollama.
+- Se envuelve siempre en `<fuente_externa>` y se acotan fuentes (5) y caracteres (2.500) antes
+  de agregarlo; el timeout de búsqueda sigue en 30 s.
+- No se modificó `expects_factual_grounding`: “capital de Australia” mantiene la ruta actual y su
+  test. Esa decisión queda separada de esta optimización.
+- Verificado con test de colocación/envoltorio/recorte; suite 28/28, auditor 68, gate ✅.

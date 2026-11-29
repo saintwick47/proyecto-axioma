@@ -84,6 +84,9 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════════
 # DispatcherHandlersExtraMixin — 2ª mitad (≈50%) de dispatcher_handlers
 # ═══════════════════════════════════════════════════════════════
+_GROUNDING_MAX_CHARS = 2500
+_GROUNDING_MAX_FUENTES = 5
+
 class DispatcherHandlersExtraMixin(DispatcherHandlersExtraCodeMixin, DispatcherPlanMixin):
     """Handlers movidos en el refactor 50/50 (v0.6.8mm).
 
@@ -393,18 +396,20 @@ class DispatcherHandlersExtraMixin(DispatcherHandlersExtraCodeMixin, DispatcherP
                     _res_g = await executor.run(
                         "web_search", context=_ctx_g, query=message.content)
                     if _res_g.success and _res_g.output:
-                        _txt_g = str(_res_g.output)
+                        _txt_g = str(_res_g.output)[:_GROUNDING_MAX_CHARS]
                         _fuentes_grounding = list(dict.fromkeys(
-                            re.findall(r"https?://[^\s)\]\"'>]+", _txt_g)))[:8]
+                            re.findall(r"https?://[^\s)\]\"'>]+", _txt_g)))[:_GROUNDING_MAX_FUENTES]
                         _bloque = (
                             "\n\nDATOS DE BÚSQUEDA WEB ya obtenidos para esta "
                             "consulta (no hace falta llamar web_search): citá la "
                             "fuente con su URL al responder. NO repitas las "
                             "etiquetas <fuente_externa> en tu respuesta.\n"
                             f"{_txt_g}")
-                        messages[0]["content"] += (
-                            _bloque if not settings.content_grounding_enabled
-                            else f"\n\n<fuente_externa>{_bloque}</fuente_externa>")
+                        _destino = next((m for m in reversed(messages)
+                                         if m.get("role") == "user"), None)
+                        if _destino is not None:
+                            _destino["content"] = (str(_destino.get("content", ""))
+                                                   + f"\n\n<fuente_externa>{_bloque}</fuente_externa>")
                         tools_executed += 1
                         _log_event("DISPATCHER", "Grounding web previo (ISSUE-073)",
                                    extra={"fuentes": len(_fuentes_grounding),

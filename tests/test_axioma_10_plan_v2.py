@@ -711,7 +711,7 @@ class TestChatGroundingFactual:
               "2. Valle de Calamuchita https://turismo.example/valle — guía")
 
     @staticmethod
-    def _correr(query: str):
+    def _correr(query: str, captura=None, salida=None):
         """Ejecuta `_handle_chat` con executor y LLM falsos (sin red ni Ollama)."""
         from unittest.mock import patch
         from src.core.dispatcher_handlers_extra import DispatcherHandlersExtraMixin
@@ -728,6 +728,8 @@ class TestChatGroundingFactual:
         class _Executor:
             async def run(self, name, context=None, **kwargs):
                 ejecutadas.append((name, kwargs))
+                if salida is not None:
+                    _ToolRes.output = salida
                 return _ToolRes()
 
         class _Param:
@@ -751,7 +753,10 @@ class TestChatGroundingFactual:
 
         class _LLM:
             model = "qwen3:8b"
-            def chat(self, *a, **k): return _ChatRes()
+            def chat(self, *a, **k):
+                if captura is not None:
+                    captura['messages'] = list(k.get('messages') or a[0])
+                return _ChatRes()
 
         # ISSUE-130: el historial del chat lo aporta el mixin de memoria, que este
         # stub no tiene ⇒ sin historial, como sesión nueva: acá se mide el grounding.
@@ -777,6 +782,22 @@ class TestChatGroundingFactual:
               str(resp.sources), SECTION)
         assert [n for n, _ in ejecutadas] == ["web_search"]
         assert any("geologia.example" in s for s in (resp.sources or []))
+
+    def test_grounding_va_al_ultimo_usuario_y_envuelve(self):
+        cap = {}
+        _resp, _ejec = self._correr(self.CONSULTA, cap)
+        msgs = cap['messages']
+        assert 'DATOS DE BÚSQUEDA' not in msgs[0]['content']
+        assert msgs[-1]['role'] == 'user'
+        assert '<fuente_externa>' in msgs[-1]['content']
+        assert '</fuente_externa>' in msgs[-1]['content']
+
+    def test_grounding_recorta_contenido_largo(self):
+        cap = {}
+        self._correr(self.CONSULTA, cap, salida='x' * 5000)
+        contenido = cap['messages'][-1]['content']
+        assert '<fuente_externa>' in contenido
+        assert len(contenido) < 3200
 
     def test_consulta_no_factual_no_busca(self):
         resp, ejecutadas = self._correr("Hola, ¿cómo estás?")
