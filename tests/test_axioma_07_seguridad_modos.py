@@ -811,3 +811,43 @@ def test_grounding_list_files_permite_home_rechaza_etc_y_ocultos():
     assert s._grounding_check("list_files", {"target": "~/Descargas"})[0] is True
     for malo in ("/etc", "/", "~/.ssh", "~/Descargas/../.ssh"):
         assert s._grounding_check("list_files", {"target": malo})[0] is False
+
+
+def test_bridge_real_en_subproceso_rechaza_etc(tmp_path):
+    import os
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    raiz = Path(__file__).resolve().parent.parent
+    sock = tmp_path / "bridge.sock"
+    env = os.environ.copy()
+    env["AXIOMA_HOST_BRIDGE_SOCKET"] = str(sock)
+    env["AXIOMA_HOST_BRIDGE_SERVER"] = "1"
+    proc = subprocess.Popen(
+        [sys.executable, "-c",
+         "from src.agents import host_bridge_server; raise SystemExit(host_bridge_server())"],
+        cwd=str(raiz), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    try:
+        for _ in range(300):
+            if sock.exists():
+                break
+            time.sleep(0.05)
+        assert sock.exists(), "el bridge no creó el socket"
+        env.pop("AXIOMA_HOST_BRIDGE_SERVER", None)
+        from src.agents import host_bridge_request
+        monkeypatch_env = os.environ
+        monkeypatch_env["AXIOMA_HOST_BRIDGE_SOCKET"] = str(sock)
+        try:
+            r = host_bridge_request("listá archivos en /etc")
+        finally:
+            monkeypatch_env.pop("AXIOMA_HOST_BRIDGE_SOCKET", None)
+        assert r is not None and r["success"] is False
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()

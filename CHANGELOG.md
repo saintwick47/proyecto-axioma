@@ -3404,3 +3404,12 @@ Orden ejecutado según feedback: 0 (fix bug) → B mínimo (write-path) → 1
   ocultos y rechazo de scripts.
 - Verificado desde el bridge: `/etc`, `/`, `.ssh` y `~/Descargas/../.ssh` rechazados; `~/Descargas`
   listado; suite 28/28, auditor 68, gate ✅.
+
+### Medición del fallback semántico heldout (2026-11-29)
+
+- Gold externo de 23 frases con `ROUTER_SEMANTIC_FALLBACK_ENABLED=true` y Ollama:
+  **16/23 (70%)**, p50 **11,7 s**, p95 **18,4 s**, máximo 21,2 s.
+- `ollama ps` antes: CONTEXT **4096**; después: **2048**. Confirma que el fallback cambia el
+  contexto/carga el modelo con otro `num_ctx`; no se activa el flag por defecto.
+- Errores principales: frases de código/documentos que caen en `keywords_fallback`, y
+  `general_chat` que no llega al fallback.
