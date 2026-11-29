@@ -3408,8 +3408,10 @@ Orden ejecutado según feedback: 0 (fix bug) → B mínimo (write-path) → 1
 ### Medición del fallback semántico heldout (2026-11-29)
 
 - Gold externo de 23 frases con `ROUTER_SEMANTIC_FALLBACK_ENABLED=true` y Ollama:
-  **16/23 (70%)**, p50 **11,7 s**, p95 **18,4 s**, máximo 21,2 s.
-- `ollama ps` antes: CONTEXT **4096**; después: **2048**. Confirma que el fallback cambia el
-  contexto/carga el modelo con otro `num_ctx`; no se activa el flag por defecto.
-- Errores principales: frases de código/documentos que caen en `keywords_fallback`, y
-  `general_chat` que no llega al fallback.
+  **17/23 (74%)**, p50 **11,4 s**, p95 **12,0 s**, máximo 12,1 s.
+- La primera medición (16/23, p95 18,4 s, CONTEXT 4096→2048) fue un **artefacto de proceso
+  aislado**: el dict monotónico `_NUM_CTX_POR_MODELO` arrancaba vacío. Sembrando 4096 antes de
+  medir, CONTEXT quedó en **4096** antes y después. La conclusión anterior se corrige.
+- Errores reales: 3 pedidos de código que caen en `document_analysis`/`quality_validation`, una
+  consulta de horario en `time_query`, una noticia en `web_search` y una carta en
+  `content_creation`; no hay fuga de `general_chat`.
