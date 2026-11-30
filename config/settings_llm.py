@@ -46,6 +46,10 @@ class SettingsLLM(BaseModel):
         default=False,
         description="Loguear ruta shadow (no cambia el ruteo) para comparar antes de activar",
     )
+    router_semantic_primary_enabled: bool = Field(
+        default=False,
+        description="Usar F2LLM para resolver general_chat ambiguo; requiere router_shadow_model",
+    )
 
     # ═══════════════════════════════════════════════════════════
     # === MODELOS LLM ===

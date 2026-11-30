@@ -1,0 +1,33 @@
+# Holdout congelado 2026-11-30. No usar para entrenar ni ajustar reglas.
+# Categorías que el router shadow F2LLM ya conoce; no incluye system_control.
+cases:
+  - {query: "¿voy a necesitar paraguas esta tarde?", expect: weather_query}
+  - {query: "¿cómo viene el clima para el domingo?", expect: weather_query}
+  - {query: "¿hace frío ahora en las sierras?", expect: weather_query}
+  - {query: "¿va a estar nublado mañana?", expect: weather_query}
+  - {query: "¿qué temperatura se espera en Río Cuarto?", expect: weather_query}
+  - {query: "¿cuánto está el dólar oficial ahora?", expect: finance_query}
+  - {query: "¿a cuánto se cotiza el real?", expect: finance_query}
+  - {query: "¿cómo anda el blue en Córdoba?", expect: finance_query}
+  - {query: "¿cuál es el valor del bitcoin hoy?", expect: finance_query}
+  - {query: "¿me alcanza para cambiar 100 dólares?", expect: finance_query}
+  - {query: "necesito un programa que renombre archivos", expect: code_generation}
+  - {query: "haceme un script para bajar precios de una web", expect: code_generation}
+  - {query: "escribime una función que valide un CUIT", expect: code_generation}
+  - {query: "armame un pequeño bot de Telegram", expect: code_generation}
+  - {query: "quiero un .py para ordenar una lista", expect: code_generation}
+  - {query: "¿qué me contás de nuevo?", expect: general_chat}
+  - {query: "dame una idea para mejorar mi rutina", expect: general_chat}
+  - {query: "explicame qué es el estoicismo", expect: general_chat}
+  - {query: "¿qué opinás de aprender idiomas?", expect: general_chat}
+  - {query: "ayudame a pensar un regalo original", expect: general_chat}
+  - {query: "buscá el pronóstico del dólar", expect: web_search}
+  - {query: "dame el link de la municipalidad de Carlos Paz", expect: web_search}
+  - {query: "¿dónde puedo comprar repuestos de bicicleta?", expect: web_search}
+  - {query: "últimas noticias de tecnología", expect: web_search}
+  - {query: "explicame este error de Python", expect: code_explanation}
+  - {query: "qué significa un KeyError", expect: code_explanation}
+  - {query: "cómo funciona una API REST", expect: code_explanation}
+  - {query: "contame un chiste corto", expect: general_chat}
+  - {query: "dame un consejo para dormir mejor", expect: general_chat}
+  - {query: "¿qué opinás de la inteligencia artificial?", expect: general_chat}

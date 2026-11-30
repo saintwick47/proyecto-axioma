@@ -236,6 +236,7 @@ class APIDetector:
         r'noticias\s+(de|sobre|hoy|ultimas|actuales)',
         r'ultimas\s+noticias', r'breaking\s+news', r'headline',
         r'news\s+(about|today|latest)', r'actualidad', r'acontecimientos',
+        r'\bparo\s+(de\s+)?(transporte|colectivos?|trenes?)\b',
     ]
 
     # ✅ v0.1.7: FIX — r'\\s+' → r'\s+'

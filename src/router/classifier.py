@@ -31,7 +31,7 @@ from config.settings import settings
 from src.domain.types import TaskType
 
 # ✅ CORREGIDO: Imports de módulos refactorizados
-from src.router.classifier_core import IntentClassifierCore, _log_router, _log_error
+from src.router.classifier_core import IntentClassifierCore, _log_router, _log_error, _f2llm_predict
 from src.router.classifier_api import APIDetector
 from src.router.classifier_external_data import ClassifierExternalDataMixin
 import json as _json
@@ -497,6 +497,15 @@ class IntentClassifier(ClassifierExternalDataMixin):
                     self._core._stats.get("llm_classifications", 0) + 1
                 )
 
+
+        # F2LLM primario (opt-in): sólo rescata un general_chat; no pisa rutas duras.
+        if (settings.router_semantic_primary_enabled
+                and result["task_type"] == TaskType.GENERAL_CHAT.value):
+            _label, _margin, _score = _f2llm_predict(text)
+            if _label and _margin >= 0.15:
+                result["task_type"] = _ensure_str_task_type(_label)
+                result["confidence"] = round(min(0.90, 0.55 + _margin * 0.25), 3)
+                result["method"] = "f2llm_primary"
 
         # Guardar en cache
         try:

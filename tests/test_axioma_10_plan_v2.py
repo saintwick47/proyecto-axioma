@@ -966,3 +966,24 @@ class TestMarcadoInternoNoLlegaAlUsuario:
         check("el prompt prohíbe repetir las etiquetas",
               "NO repitas" in src and "fuente_externa>" in src, "falta la instrucción", SECTION)
         assert "NO repitas" in src
+
+
+def test_code_creation_con_herramienta_funcioncita_y_pdfs():
+    from src.router.classifier import IntentClassifier
+    c = IntentClassifier()
+    for q in (
+        "quiero una herramienta en python que me avise cuando cambie un archivo",
+        "armame una funcioncita para validar CUITs de empresas",
+        "me hace falta algo que junte varios PDFs en uno solo",
+    ):
+        assert c.classify(q)["task_type"] == "code_generation", q
+    for q in ("explicame qué es una función", "cómo hago un for"):
+        assert c.classify(q)["task_type"] != "code_generation", q
+
+
+def test_rutas_semanticas_heldout_farmacia_paro_carta():
+    from src.router.classifier import IntentClassifier
+    c = IntentClassifier()
+    assert c.classify("¿hasta qué hora abre la farmacia de turno hoy en Villa General Belgrano?")["task_type"] == "web_search"
+    assert c.classify("¿qué está pasando con el paro de transporte de esta semana?")["task_type"] == "news_query"
+    assert c.classify("ayudame a escribir una carta de renuncia amable y breve")["task_type"] == "general_chat"

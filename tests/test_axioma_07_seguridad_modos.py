@@ -851,3 +851,18 @@ def test_bridge_real_en_subproceso_rechaza_etc(tmp_path):
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+def test_router_f2llm_primario_solo_con_flag(monkeypatch):
+    from config.settings import settings
+    from src.router.classifier import IntentClassifier
+
+    q = "¿hace falta campera el domingo?"
+    monkeypatch.setattr(settings, "router_semantic_primary_enabled", False)
+    assert IntentClassifier().classify(q)["task_type"] == "general_chat"
+    monkeypatch.setattr(settings, "router_semantic_primary_enabled", True)
+    monkeypatch.setattr("src.router.classifier._f2llm_predict",
+                        lambda _text: ("weather_query", 0.5, 1.0))
+    r = IntentClassifier().classify(q)
+    assert r["task_type"] == "weather_query"
+    assert r["method"] == "f2llm_primary"

@@ -136,11 +136,55 @@ def _delta(prev: Dict[str, Any], cur: Dict[str, Any]) -> list:
     return lines
 
 
+def _train_shadow(dataset, output: str) -> int:
+    """Entrena el artefacto F2LLM+LinearSVC del router shadow (JSON, sin pickle)."""
+    import yaml
+    from sklearn.svm import LinearSVC
+    from sentence_transformers import SentenceTransformer
+    rows = []
+    datasets = [dataset] if isinstance(dataset, str) else list(dataset)
+    for path in datasets:
+      for case in yaml.safe_load(Path(path).read_text(encoding="utf-8"))["cases"]:
+        expected = case.get("expect")
+        expected = expected[0] if isinstance(expected, list) else expected
+        if case.get("query") and expected:
+            rows.append((case["query"], expected))
+    seen = set()
+    rows = [row for row in rows if not (row in seen or seen.add(row))]
+    model = SentenceTransformer("codefuse-ai/F2LLM-v2-330M", device="cpu")
+    vectors = model.encode([q for q, _ in rows], batch_size=32,
+                           normalize_embeddings=True, show_progress_bar=False)
+    labels = [e for _, e in rows]
+    clf = LinearSVC(class_weight="balanced", max_iter=5000).fit(vectors, labels)
+    artifact = {
+        "version": 1,
+        "model": "codefuse-ai/F2LLM-v2-330M",
+        "dimension": int(vectors.shape[1]),
+        "labels": [str(x) for x in clf.classes_],
+        "coef": clf.coef_.astype(float).tolist(),
+        "intercept": clf.intercept_.astype(float).tolist(),
+        "training_cases": len(rows),
+    }
+    out = Path(output)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(__import__("json").dumps(artifact, ensure_ascii=False), encoding="utf-8")
+    print(f"[+] shadow router: {out} ({len(rows)} casos, {len(artifact['labels'])} labels)")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Eval continua / regresión")
     ap.add_argument("--no-pytest", action="store_true")
     ap.add_argument("--no-auditor", action="store_true")
+    ap.add_argument("--train-shadow", action="store_true",
+                    help="Entrenar data/router_shadow.json desde --dataset")
+    ap.add_argument("--dataset", action="append", default=[],
+                      help="YAML de entrenamiento; se puede repetir")
+    ap.add_argument("--shadow-output", default=str(_ROOT / "data/router_shadow.json"))
     args = ap.parse_args()
+    if args.train_shadow:
+        return _train_shadow(args.dataset, args.shadow_output)
+
 
     git_rev = subprocess.run(
         ["git", "rev-parse", "--short", "HEAD"], cwd=_ROOT,

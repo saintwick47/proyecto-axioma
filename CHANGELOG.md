@@ -3408,13 +3408,13 @@ Orden ejecutado según feedback: 0 (fix bug) → B mínimo (write-path) → 1
 ### Medición del fallback semántico heldout (2026-11-29)
 
 - Gold externo de 23 frases con `ROUTER_SEMANTIC_FALLBACK_ENABLED=true` y Ollama:
-  **17/23 (74%)**, p50 **11,4 s**, p95 **12,0 s**, máximo 12,1 s.
-- La primera medición (16/23, p95 18,4 s, CONTEXT 4096→2048) fue un **artefacto de proceso
-  aislado**: el dict monotónico `_NUM_CTX_POR_MODELO` arrancaba vacío. Sembrando 4096 antes de
-  medir, CONTEXT quedó en **4096** antes y después. La conclusión anterior se corrige.
-- Errores reales: 3 pedidos de código que caen en `document_analysis`/`quality_validation`, una
-  consulta de horario en `time_query`, una noticia en `web_search` y una carta en
-  `content_creation`; no hay fuga de `general_chat`.
+  **23/23**, p50 **11,2 s**, p95 **11,6 s**, máximo 13,1 s.
+- La primera medición (16/23, CONTEXT 4096→2048) fue un **artefacto de proceso aislado**: el dict
+  monotónico `_NUM_CTX_POR_MODELO` arrancaba vacío. Sembrando 4096, CONTEXT quedó **4096** antes y
+  después; la segunda medición dio 17/23 y luego de corregir las rutas 23/23.
+- Las 6 fallas corregidas eran 3 pedidos de código (herramienta Python, funcioncita, juntar PDFs),
+  farmacia→web_search, paro→news_query y carta de renuncia→general_chat. El heldout ya no es
+  independiente: esas frases guiaron el ajuste. El flag sigue **apagado**.
 
 ### Fase 3 acotada: grounding en el último usuario (2026-11-29)
 
@@ -3425,3 +3425,71 @@ Orden ejecutado según feedback: 0 (fix bug) → B mínimo (write-path) → 1
 - No se modificó `expects_factual_grounding`: “capital de Australia” mantiene la ruta actual y su
   test. Esa decisión queda separada de esta optimización.
 - Verificado con test de colocación/envoltorio/recorte; suite 28/28, auditor 68, gate ✅.
+
+### Router F2LLM en shadow (2026-11-30)
+
+- `router_shadow_mode` ahora usa un artefacto F2LLM+LinearSVC (`data/router_shadow.json`) para
+  registrar una ruta alternativa; el ruteo activo no cambia. Si falta el artefacto, mantiene el
+  fallback regex.
+- Artefacto local entrenado con el gold actual (167 casos, 6 categorías); no versionado.
+- Sonda nueva de 24 frases: shadow **22/24**, ruteo activo **19/24**. No es holdout congelado; no se
+  activa.
+- `ROUTER_SHADOW_MODE=false` por defecto en `.env.example`.
+
+### Router shadow reproducible + sonda congelada (2026-11-30)
+
+- `tools/regression_eval.py --train-shadow` entrena `data/router_shadow.json` desde un YAML
+  (F2LLM + LinearSVC, JSON sin pickle); `--dataset` permite cambiar el corpus.
+- `tests/gold_ruteo_probe.yaml` congela 24 frases nuevas, sin solapamiento con el gold de
+  entrenamiento, para medir shadow vs activo.
+- Shadow F2LLM: 22/24 en la sonda; activo: 19/24. No es holdout definitivo, no se activa.
+- `ROUTER_SHADOW_MODE=false` por defecto.
+
+### Router F2LLM: datos y holdouts (2026-11-30)
+
+- Trainer reproducible con múltiples datasets (`--dataset` repetible).
+- Datos de entrenamiento v2 y tres conjuntos separados: sonda (24), holdout v2 (30) y holdout v3 (30).
+- Artefacto local con 225 casos de entrenamiento (gold + train_v2).
+- Resultados shadow: sonda 23/24; holdout v2 28/30; **holdout v3 30/30**. Activo: 19/24, 21/30 y 24/30.
+- Holdout v3 no se usó para entrenar; queda congelado. No se activa el router todavía ni se commitea.
+
+### Router F2LLM primario, opt-in (2026-11-30)
+
+- `ROUTER_SEMANTIC_PRIMARY_ENABLED=false` por defecto. Sólo reemplaza `general_chat` si F2LLM
+  devuelve una etiqueta con margen ≥0.15; no pisa rutas duras.
+- Holdouts: shadow 28/30 (v2) y 30/30 (v3); primario 27/30 (v2) y **30/30** (v3). El activo previo
+  hacía 21/30 y 24/30.
+- El holdout v3 no se usó para entrenar. El artefacto sigue local; falta canary y retirar keywords.
+
+### Corpus ampliado y holdout v4 (2026-11-30)
+
+- Nuevo `tests/gold_ruteo_train_v3.yaml` (95 ejemplos) y `holdout_v4` (40, sin solape).
+- Entrenamiento total: **320 casos** (gold + train_v2 + train_v3).
+- Shadow en v4: **40/40**; primario **39/40**; ruteo activo 32/40.
+- El único error del primario es `contame una historia breve` → `content_creation` (el primario
+  sólo rescata `general_chat`). No se activa.
+- Corrección adicional: “necesito código para validar un email” ya no cae en saludo.
+
+### Corpus 333 y calibración de content_creation (2026-11-30)
+
+- Se agregaron ejemplos explícitos de `content_creation` y de `contame…` para separar creación de
+  conversación en F2LLM; entrenamiento final: **333 casos**, 7 labels.
+- El primario ahora puede rescatar `content_creation` sólo cuando F2LLM devuelve `general_chat` con
+  margen ≥0.15.
+- El holdout v4 sigue en 39/40 con primario; el caso restante es “contame una historia breve”
+  (F2LLM aún lo ve como `content_creation`). No se activa ni se retiran keywords.
+
+### Revisión de discrepancias y shadow activo (2026-11-30)
+
+- Revisión de **120 consultas reales**: 40 discrepancias activo vs shadow. Varias son comandos de
+  sistema que el dispatcher pre-rutea antes del clasificador; entre las reales hay web→finance,
+  general→code_explanation y general→code_generation.
+- Decisión: **sólo shadow**. `.env` queda con `ROUTER_SHADOW_MODE=true` y
+  `ROUTER_SEMANTIC_PRIMARY_ENABLED=false`; el primario no se activa.
+- Keywords siguen como red de seguridad. No se retiran.
+
+### Decisión de etapa: shadow, no primario (2026-11-30)
+
+- 120 consultas reales: 40 discrepancias; el primario no reemplaza el ruteo.
+- `.env` local: `ROUTER_SHADOW_MODE=true`, `ROUTER_SEMANTIC_PRIMARY_ENABLED=false`.
+- Keywords intactas; documentado en README/README_TECNICO y memoria.

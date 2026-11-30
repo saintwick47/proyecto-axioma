@@ -1,0 +1,27 @@
+# Sonda de desarrollo para el router F2LLM. No se usa para entrenar.
+# No solapa con tests/gold_ruteo.yaml; se congela antes de ajustar reglas.
+cases:
+  - {query: "¿me mojo si salgo ahora sin campera?", expect: weather_query}
+  - {query: "¿hace falta abrigo esta noche en Córdoba?", expect: weather_query}
+  - {query: "¿cómo estará el día el sábado en las sierras?", expect: weather_query}
+  - {query: "¿va a llover el lunes en Villa General Belgrano?", expect: weather_query}
+  - {query: "¿qué temperatura hay en Carlos Paz?", expect: weather_query}
+  - {query: "¿a cuánto se vende el dólar hoy?", expect: finance_query}
+  - {query: "¿cómo está el cambio hoy?", expect: finance_query}
+  - {query: "¿cuánto sale un euro?", expect: finance_query}
+  - {query: "¿cotiza el bitcoin esta semana?", expect: finance_query}
+  - {query: "¿cuántos pesos me dan por 50 dólares?", expect: finance_query}
+  - {query: "necesito un script para ordenar archivos", expect: code_generation}
+  - {query: "haceme una función que valide un mail", expect: code_generation}
+  - {query: "armame un programa para sumar dos números", expect: code_generation}
+  - {query: "escribime un archivo .py que cuente líneas", expect: code_generation}
+  - {query: "quiero una herramienta en Python que lea un CSV", expect: code_generation}
+  - {query: "contame algo curioso", expect: general_chat}
+  - {query: "dame ideas para un regalo", expect: general_chat}
+  - {query: "¿qué opinás de las siestas largas?", expect: general_chat}
+  - {query: "explicame la fotosíntesis", expect: general_chat}
+  - {query: "ayudame a escribir una carta para un amigo", expect: general_chat}
+  - {query: "buscá el sitio de la municipalidad", expect: web_search}
+  - {query: "dame el link del club de Villa General Belgrano", expect: web_search}
+  - {query: "¿dónde queda la terminal de ómnibus?", expect: web_search}
+  - {query: "últimas noticias de Córdoba", expect: web_search}

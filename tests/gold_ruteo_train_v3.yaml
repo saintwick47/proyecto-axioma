@@ -1,0 +1,112 @@
+# Corpus de entrenamiento ampliado (2026-11-30). No usar como holdout.
+cases:
+  - {query: "¿va a llover el viernes en Córdoba?", expect: weather_query}
+  - {query: "¿me tengo que llevar campera?", expect: weather_query}
+  - {query: "¿cómo estará el tiempo el lunes?", expect: weather_query}
+  - {query: "¿hay alerta por tormenta?", expect: weather_query}
+  - {query: "¿qué temperatura hace en la sierra?", expect: weather_query}
+  - {query: "¿va a hacer calor el fin de semana?", expect: weather_query}
+  - {query: "¿necesito paraguas para mañana?", expect: weather_query}
+  - {query: "¿cómo viene el clima en Buenos Aires?", expect: weather_query}
+  - {query: "¿está nublado ahora?", expect: weather_query}
+  - {query: "¿va a helar esta noche?", expect: weather_query}
+  - {query: "¿qué tiempo se espera en el valle?", expect: weather_query}
+  - {query: "¿lloverá en la tarde?", expect: weather_query}
+  - {query: "¿hace viento hoy?", expect: weather_query}
+  - {query: "¿cómo estará el domingo en Tanti?", expect: weather_query}
+  - {query: "¿hay pronóstico de lluvia?", expect: weather_query}
+  - {query: "¿cuánto cotiza el dólar hoy?", expect: finance_query}
+  - {query: "¿a cuánto está el blue?", expect: finance_query}
+  - {query: "¿cómo está el euro?", expect: finance_query}
+  - {query: "¿precio del bitcoin ahora?", expect: finance_query}
+  - {query: "¿cuántos pesos son 50 dólares?", expect: finance_query}
+  - {query: "¿cuál es el valor del real?", expect: finance_query}
+  - {query: "¿cómo abrió el dólar oficial?", expect: finance_query}
+  - {query: "¿cuánto sale el dólar tarjeta?", expect: finance_query}
+  - {query: "¿cotización del mep?", expect: finance_query}
+  - {query: "¿a cuánto está el riesgo país?", expect: finance_query}
+  - {query: "¿cómo viene la bolsa?", expect: finance_query}
+  - {query: "¿cuánto vale un euro en pesos?", expect: finance_query}
+  - {query: "¿me conviene comprar dólares?", expect: finance_query}
+  - {query: "¿cuál es el precio del ccl?", expect: finance_query}
+  - {query: "¿cómo está la divisa estadounidense?", expect: finance_query}
+  - {query: "necesito un script para ordenar carpetas", expect: code_generation}
+  - {query: "haceme un programa que lea un archivo", expect: code_generation}
+  - {query: "escribime una función que sume", expect: code_generation}
+  - {query: "armame una app de notas", expect: code_generation}
+  - {query: "quiero un .py que busque duplicados", expect: code_generation}
+  - {query: "creá un bot para recordatorios", expect: code_generation}
+  - {query: "necesito código para validar formularios", expect: code_generation}
+  - {query: "haceme un módulo de base de datos", expect: code_generation}
+  - {query: "escribí un script que convierta CSV", expect: code_generation}
+  - {query: "armame una clase de usuario", expect: code_generation}
+  - {query: "quiero un programa para renombrar fotos", expect: code_generation}
+  - {query: "necesito una herramienta para limpiar texto", expect: code_generation}
+  - {query: "haceme un script de backup", expect: code_generation}
+  - {query: "escribime código para descargar PDFs", expect: code_generation}
+  - {query: "armame un pequeño servidor web", expect: code_generation}
+  - {query: "explicame este error", expect: code_explanation}
+  - {query: "qué hace esta función", expect: code_explanation}
+  - {query: "cómo funciona este método", expect: code_explanation}
+  - {query: "por qué falla este código", expect: code_explanation}
+  - {query: "interpretá este fragmento", expect: code_explanation}
+  - {query: "qué significa esta excepción", expect: code_explanation}
+  - {query: "describime la lógica de esta clase", expect: code_explanation}
+  - {query: "para qué sirve este módulo", expect: code_explanation}
+  - {query: "explicame esta consulta SQL", expect: code_explanation}
+  - {query: "cómo se ejecuta este script", expect: code_explanation}
+  - {query: "qué devuelve esta función", expect: code_explanation}
+  - {query: "por qué este bucle no termina", expect: code_explanation}
+  - {query: "explicame este traceback", expect: code_explanation}
+  - {query: "qué hace esta línea", expect: code_explanation}
+  - {query: "cómo funciona un decorador", expect: code_explanation}
+  - {query: "contame algo nuevo", expect: general_chat}
+  - {query: "dame una recomendación de película", expect: general_chat}
+  - {query: "¿qué puedo hacer un domingo?", expect: general_chat}
+  - {query: "explicame qué es la empatía", expect: general_chat}
+  - {query: "dame ideas para un proyecto", expect: general_chat}
+  - {query: "¿qué opinás de viajar solo?", expect: general_chat}
+  - {query: "ayudame a planificar una cena", expect: general_chat}
+  - {query: "¿cómo puedo ahorrar tiempo?", expect: general_chat}
+  - {query: "contame una anécdota", expect: general_chat}
+  - {query: "dame un consejo para estudiar", expect: general_chat}
+  - {query: "¿qué libro me recomendás?", expect: general_chat}
+  - {query: "explicame la diferencia entre ética y moral", expect: general_chat}
+  - {query: "¿cómo empiezo a meditar?", expect: general_chat}
+  - {query: "dame ideas para un cumpleaños", expect: general_chat}
+  - {query: "¿qué opinás de las redes sociales?", expect: general_chat}
+  - {query: "ayudame a escribir un mensaje", expect: general_chat}
+  - {query: "contame algo de historia", expect: general_chat}
+  - {query: "¿qué puedo cocinar hoy?", expect: general_chat}
+  - {query: "dame un plan para el fin de semana", expect: general_chat}
+  - {query: "¿cómo manejo el estrés?", expect: general_chat}
+  - {query: "buscá el sitio del municipio", expect: web_search}
+  - {query: "dame el enlace de la biblioteca", expect: web_search}
+  - {query: "¿dónde queda la plaza?", expect: web_search}
+  - {query: "buscá información sobre autos eléctricos", expect: web_search}
+  - {query: "investigá sobre paneles solares", expect: web_search}
+  - {query: "dame la página del hospital", expect: web_search}
+  - {query: "buscá el teléfono de un cerrajero", expect: web_search}
+  - {query: "¿cuál es la web de la universidad?", expect: web_search}
+  - {query: "encontrá el link del club", expect: web_search}
+  - {query: "buscá el horario del museo", expect: web_search}
+  - {query: "dame la dirección de la terminal", expect: web_search}
+  - {query: "investigá sobre inteligencia artificial", expect: web_search}
+  - {query: "buscá el sitio oficial de turismo", expect: web_search}
+  - {query: "¿dónde puedo comprar una bici?", expect: web_search}
+  - {query: "buscame el precio de una heladera", expect: web_search}
+  # Creación de contenido explícita: NO debe confundirse con "contame".
+  - {query: "escribime una historia corta", expect: content_creation}
+  - {query: "escribí un cuento para niños", expect: content_creation}
+  - {query: "haceme un poema de amor", expect: content_creation}
+  - {query: "redactá una carta formal", expect: content_creation}
+  - {query: "generá un relato breve", expect: content_creation}
+  - {query: "escribime una canción", expect: content_creation}
+  - {query: "creá una historia de fantasía", expect: content_creation}
+  - {query: "componé un texto para una invitación", expect: content_creation}
+  # "contame" es conversación, no creación de contenido.
+  - {query: "contame una historia breve", expect: general_chat}
+  - {query: "contame un cuento corto", expect: general_chat}
+  - {query: "contame una anécdota graciosa", expect: general_chat}
+  - {query: "contame algo de tu día", expect: general_chat}
+  - {query: "contame una leyenda urbana", expect: general_chat}

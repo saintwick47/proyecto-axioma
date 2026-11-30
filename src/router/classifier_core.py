@@ -42,6 +42,7 @@ from typing import Optional, Dict, Any, List, Tuple
 from pathlib import Path
 from datetime import datetime
 from config.paths import Paths
+from config.settings import settings
 from src.domain.types import TaskType
 from src.router.classifier_embedding import ClassifierEmbeddingMixin
 from src.router.classifier_learning import ClassifierLearningMixin
@@ -154,8 +155,67 @@ try:
 except ImportError:
     _LOGGER_AVAILABLE = False
 
+_SHADOW_MODEL: dict[str, Any] | None = None
+_SHADOW_LOADED = False
+
+
+def _shadow_model_path() -> Path:
+    return Paths.ROOT / "data" / "router_shadow.json"
+
+
+def _load_shadow_model() -> dict[str, Any] | None:
+    """Carga el artefacto F2LLM+LinearSVC; None si no existe o no coincide."""
+    global _SHADOW_MODEL, _SHADOW_LOADED
+    if _SHADOW_LOADED:
+        return _SHADOW_MODEL
+    _SHADOW_LOADED = True
+    try:
+        path = _shadow_model_path()
+        if not path.exists():
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data.get("dimension") != 896 or not data.get("labels") or not data.get("coef"):
+            return None
+        _SHADOW_MODEL = data
+        return _SHADOW_MODEL
+    except Exception as exc:
+        logging.getLogger(__name__).debug("[ROUTE_SHADOW] modelo no disponible: %s", exc)
+        return None
+
+
+def _f2llm_predict(query: str) -> tuple[str | None, float, float]:
+    """Predicción F2LLM+LinearSVC: (label, margen top1-top2, score top1)."""
+    try:
+        model = _load_shadow_model()
+        if not model:
+            return None, 0.0, 0.0
+        from src.memory.embedding_model_singleton import get_embedding_model
+        emb = get_embedding_model().embed(query)
+        if emb is None:
+            return None, 0.0, 0.0
+        coef = model["coef"]
+        intercept = model["intercept"]
+        scores = [sum(a * b for a, b in zip(row, emb, strict=True)) + b
+                  for row, b in zip(coef, intercept, strict=True)]
+        order = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
+        top = order[0]
+        margin = scores[top] - scores[order[1]] if len(order) > 1 else 1.0
+        return str(model["labels"][top]), float(margin), float(scores[top])
+    except Exception as exc:
+        logging.getLogger(__name__).debug("[ROUTE_F2LLM] no disponible: %s", exc)
+        return None, 0.0, 0.0
+
+
 def _shadow_route(query: str) -> str:
-    """Ruta shadow (solo para comparar; no decide)."""
+    """Ruta shadow F2LLM+LinearSVC; solo compara, no decide.
+
+    Si el flag está apagado o falta el artefacto, conserva el fallback regex.
+    """
+    if getattr(settings, "router_shadow_mode", False):
+        label, _margin, _score = _f2llm_predict(query)
+        if label:
+            return label
+    # Fallback conservador: sólo se usa si el router nuevo no está disponible.
     import unicodedata
     q = unicodedata.normalize("NFD", (query or "").lower())
     q = "".join(c for c in q if not unicodedata.combining(c))

@@ -1,0 +1,62 @@
+# Datos de entrenamiento variados para el router semántico (no usar como holdout).
+cases:
+  - {query: "explicame qué hace esta función", expect: code_explanation}
+  - {query: "qué significa este error de Python", expect: code_explanation}
+  - {query: "cómo funciona este fragmento de código", expect: code_explanation}
+  - {query: "describime qué hace esta clase", expect: code_explanation}
+  - {query: "para qué sirve esta función", expect: code_explanation}
+  - {query: "por qué falla este script", expect: code_explanation}
+  - {query: "qué quiere decir este traceback", expect: code_explanation}
+  - {query: "explicame la diferencia entre lista y tupla", expect: code_explanation}
+  - {query: "cómo se usa este método", expect: code_explanation}
+  - {query: "interpretá este bloque de código", expect: code_explanation}
+  - {query: "¿va a llover esta tarde en Córdoba?", expect: weather_query}
+  - {query: "¿necesito abrigo mañana?", expect: weather_query}
+  - {query: "¿cómo estará el clima el fin de semana?", expect: weather_query}
+  - {query: "¿hay pronóstico de tormenta?", expect: weather_query}
+  - {query: "¿qué temperatura hay en Salta?", expect: weather_query}
+  - {query: "¿hace calor en Carlos Paz?", expect: weather_query}
+  - {query: "¿va a hacer frío el sábado?", expect: weather_query}
+  - {query: "¿cómo pinta el tiempo para el domingo?", expect: weather_query}
+  - {query: "¿llueve en las sierras esta noche?", expect: weather_query}
+  - {query: "¿qué clima se espera en Mar del Plata?", expect: weather_query}
+  - {query: "¿a cuánto está el dólar blue?", expect: finance_query}
+  - {query: "cotización del euro de hoy", expect: finance_query}
+  - {query: "¿cuánto vale el bitcoin?", expect: finance_query}
+  - {query: "¿cuál es el precio del dólar oficial?", expect: finance_query}
+  - {query: "¿cuántos pesos por 200 dólares?", expect: finance_query}
+  - {query: "¿cómo está el cambio?", expect: finance_query}
+  - {query: "¿a cuánto cotiza el real?", expect: finance_query}
+  - {query: "precio del dólar mep", expect: finance_query}
+  - {query: "¿cuánto sale un euro hoy?", expect: finance_query}
+  - {query: "¿cómo viene la cotización?", expect: finance_query}
+  - {query: "buscá información sobre paneles solares", expect: web_search}
+  - {query: "dame el link de la terminal", expect: web_search}
+  - {query: "¿dónde queda el museo?", expect: web_search}
+  - {query: "investigá sobre autos eléctricos", expect: web_search}
+  - {query: "buscame el sitio oficial del club", expect: web_search}
+  - {query: "dame la página de la municipalidad", expect: web_search}
+  - {query: "¿dónde puedo comprar repuestos?", expect: web_search}
+  - {query: "buscá el teléfono de la farmacia", expect: web_search}
+  - {query: "encontrá el enlace de la universidad", expect: web_search}
+  - {query: "¿cuál es la web del hospital?", expect: web_search}
+  - {query: "necesito un script para ordenar fotos", expect: code_generation}
+  - {query: "haceme un programa que lea un Excel", expect: code_generation}
+  - {query: "escribime una función para validar emails", expect: code_generation}
+  - {query: "armame una app para anotar gastos", expect: code_generation}
+  - {query: "quiero un .py que cuente palabras", expect: code_generation}
+  - {query: "creá un bot para responder mensajes", expect: code_generation}
+  - {query: "necesito código para descargar archivos", expect: code_generation}
+  - {query: "haceme un módulo de login", expect: code_generation}
+  - {query: "escribí un script que copie carpetas", expect: code_generation}
+  - {query: "armame una clase para manejar usuarios", expect: code_generation}
+  - {query: "contame algo interesante", expect: general_chat}
+  - {query: "dame un consejo para organizarme", expect: general_chat}
+  - {query: "¿qué pensás de la meditación?", expect: general_chat}
+  - {query: "explicame qué es la filosofía", expect: general_chat}
+  - {query: "ayudame a elegir un libro", expect: general_chat}
+  - {query: "¿qué puedo cocinar con arroz?", expect: general_chat}
+  - {query: "dame ideas para un viaje", expect: general_chat}
+  - {query: "¿cómo puedo aprender más rápido?", expect: general_chat}
+  - {query: "contame una curiosidad", expect: general_chat}
+  - {query: "¿qué opinás del deporte?", expect: general_chat}

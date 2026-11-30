@@ -204,6 +204,25 @@ El mismo `SystemAgent` atiende al chat web, a la CLI y a Rafael:
 Rafael clasifica estas órdenes como `system_control` (no como `autonomous_task`) tanto en voz como
 en el chat del widget; el servicio `voz` monta el mismo socket del bridge.
 
+## Router semántico F2LLM (opt-in)
+
+- **F2LLM-v2-330M** como encoder + cabeza **LinearSVC** liviana; no se agrega un cuarto modelo.
+- `ROUTER_SHADOW_MODE=false` por defecto: registra la ruta alternativa sin cambiar la decisión.
+- `ROUTER_SEMANTIC_PRIMARY_ENABLED=false` por defecto: sólo rescata `general_chat`/
+  `content_creation` con margen ≥0.15; no pisa rutas duras.
+- Artefacto local `data/router_shadow.json` (no versionado). Entrenamiento actual: **333 casos,
+  7 etiquetas**.
+- Holdout v4: shadow **40/40**, primario **39/40**, ruteo activo **32/40**.
+- En 120 consultas reales hubo **40 discrepancias**: el primario aún no reemplaza al ruteo actual.
+- Las keywords siguen como red de seguridad; no se retiran hasta completar canary.
+
+```bash
+python tools/regression_eval.py --train-shadow \
+  --dataset tests/gold_ruteo.yaml \
+  --dataset tests/gold_ruteo_train_v2.yaml \
+  --dataset tests/gold_ruteo_train_v3.yaml
+```
+
 ## 🚀 Comandos
 
 ```bash

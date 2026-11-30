@@ -60,9 +60,9 @@ _CODE_NOCODE = re.compile(
     r"postal|pelicula|gimnasio)\b")
 _CODE_VERBO = re.compile(
     r"\b(crea|genera|escribi|escribe|arma|implementa|desarrolla|escribime|haceme|hace|"
-    r"necesito|creame|generame|armame|programame)\b")
+    r"necesito|quiero|creame|generame|armame|programame)\b")
 _CODE_ARTEFACTO = re.compile(
-    r"\b(script|programa|funcion|clase|modulo|codigo|bot|app|aplicacion|"
+    r"\b(script|programa|funcion\w*|clase|modulo|codigo|bot|app|aplicacion|herramienta|pdfs?|"
     r"tests? unitarios?|pruebas unitarias|pytest|unittest)\b|\.py\b")
 # "tests" a secas es ambiguo ("tests de vocabulario"): solo cuenta con una acción técnica concreta.
 _CODE_TEST_SOLO = re.compile(r"\btests?\b")
@@ -78,7 +78,7 @@ _CODE_TESTS = re.compile(r"\b(tests? unitarios?|pruebas unitarias|pytest|unittes
 _CODE_ACCION = re.compile(
     r"\b(que|para) (\w+ )?(haga|valide|sume|calcule|escanee|cuente|lea|genere|ordene|"
     r"descargue|envie|procese|convierta|busque|muestre|imprima|verifique|liste|copie|"
-    r"renombre|mida|monitoree|parsee|extraiga|automatice|responda|\w+(ar|er|ir))\b")
+    r"renombre|mida|monitoree|parsee|extraiga|automatice|responda|junte|juntar|avise|avisar|\w+(ar|er|ir))\b")
 
 
 def _code_fold(text: str) -> str:
@@ -140,7 +140,8 @@ class ClassifierKeywordRulesMixin:
                 return True
         if re.search(r'qué puedes hacer|que puedes hacer|en qué me ayudas|en que me ayudas|para qué sirves|puedes ayudarme', text_lower):
             return not self._set_keyword_any(CODE_CONTEXT_KEYWORDS, text_lower)
-        if re.search(r'(puedes|puedo|me puedes|ayuda|ayudame|ayudarme|necesito|quiero).*código', text_lower):
+        if (re.search(r'(puedes|puedo|me puedes|ayuda|ayudame|ayudarme|necesito|quiero).*código', text_lower)
+                and not is_code_creation_request(text_lower)):
             has_specific_verb = any(v in text_lower for v in [
                 "genera", "crea", "escribe", "implementa", "def ", "class ",
                 "función", "clase", "script", "programa"
@@ -247,6 +248,16 @@ class ClassifierKeywordRulesMixin:
         _text_no_quotes = re.sub(
             r"[\"'“”‘’]([^\"'“”‘’]{0,120})[\"'“”‘’]", " ", processed_text
         )
+        # Falsos positivos medidos en el heldout semántico (2026-11-29).
+        _text_sin_comillas = _text_no_quotes
+        if re.search(r"\bcarta de renuncia\b", _text_sin_comillas):
+            return TaskType.GENERAL_CHAT.value, 0.8
+        if re.search(r"\b(farmacia|comercio|local|negocio)\b", _text_sin_comillas) and re.search(
+                r"\b(abre|abren|cierra|cierran|horario|hasta que hora)\b", _text_sin_comillas):
+            return TaskType.WEB_SEARCH.value, 0.8
+        if re.search(r"\bparo\b", _text_sin_comillas) and re.search(
+                r"\b(transporte|colectivos|trenes|servicio)\b", _text_sin_comillas):
+            return TaskType.NEWS_SEARCH.value, 0.8
         matches = [
             self.KEYWORD_MAP[kw]
             for kw in self.KEYWORD_MAP

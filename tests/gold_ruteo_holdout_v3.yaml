@@ -1,0 +1,32 @@
+# Holdout final 2026-11-30. No usar para entrenar ni ajustar el router.
+cases:
+  - {query: "¿me va a agarrar la lluvia hoy?", expect: weather_query}
+  - {query: "¿hace falta campera el domingo?", expect: weather_query}
+  - {query: "¿cómo está el tiempo en Tanti?", expect: weather_query}
+  - {query: "¿va a nevar en la montaña?", expect: weather_query}
+  - {query: "¿qué temperatura hay ahora en casa?", expect: weather_query}
+  - {query: "¿a cuánto amaneció el dólar?", expect: finance_query}
+  - {query: "¿me conviene cambiar pesos a dólares?", expect: finance_query}
+  - {query: "¿cuál es la cotización del blue?", expect: finance_query}
+  - {query: "¿cuánto está el euro paralelo?", expect: finance_query}
+  - {query: "¿cómo cerró el riesgo país?", expect: finance_query}
+  - {query: "necesito un script que renombre archivos por fecha", expect: code_generation}
+  - {query: "haceme una función que calcule el IVA", expect: code_generation}
+  - {query: "escribime un programa para descargar imágenes", expect: code_generation}
+  - {query: "armame un .py que lea un JSON", expect: code_generation}
+  - {query: "quiero una herramienta para monitorear precios", expect: code_generation}
+  - {query: "¿qué me recomendás para empezar el día?", expect: general_chat}
+  - {query: "dame una idea para una salida", expect: general_chat}
+  - {query: "explicame el significado de empatía", expect: general_chat}
+  - {query: "¿qué opinás de leer antes de dormir?", expect: general_chat}
+  - {query: "ayudame a elegir un regalo", expect: general_chat}
+  - {query: "buscá el horario de la farmacia", expect: web_search}
+  - {query: "dame el link del museo", expect: web_search}
+  - {query: "¿dónde queda la estación de servicio?", expect: web_search}
+  - {query: "investigá sobre celdas solares", expect: web_search}
+  - {query: "buscame el sitio de la universidad", expect: web_search}
+  - {query: "qué significa este error de sintaxis", expect: code_explanation}
+  - {query: "cómo funciona un diccionario en Python", expect: code_explanation}
+  - {query: "describime este bloque de código", expect: code_explanation}
+  - {query: "por qué este script devuelve None", expect: code_explanation}
+  - {query: "interpretá esta línea de código", expect: code_explanation}
