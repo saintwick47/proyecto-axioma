@@ -69,6 +69,25 @@ from .data_fetchers_weather import (  # noqa: E402,F401
 # CLASE PRINCIPAL — CAPA DE ACCESO A DATOS
 # ============================================================================
 
+def _extraer_conversion_dolar(query: str) -> tuple[float, str] | None:
+    """Devuelve (monto_usd, casa_preferida) si la consulta pide convertir dólares."""
+    q = (query or "").lower()
+    match = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:d[oó]lares?|usd)\b", q)
+    if not match:
+        return None
+    try:
+        monto = float(match.group(1).replace(",", "."))
+    except ValueError:
+        return None
+    if "blue" in q:
+        casa = "blue"
+    elif "mercadopago" in q or "tarjeta" in q:
+        casa = "tarjeta"
+    else:
+        casa = "oficial"
+    return monto, casa
+
+
 class DataFetchers(WeatherFetcherMixin):
     """
     Capa de acceso a datos para DataHandler.
@@ -115,7 +134,7 @@ class DataFetchers(WeatherFetcherMixin):
                 logger.warning(f"DataFetchers: riesgo país falló ({e})")
         if quiere_dolar:
             try:
-                partes.append((await self._fetch_dolar_arg())["content"])
+                partes.append((await self._fetch_dolar_arg(query))["content"])
             except Exception as e:
                 logger.warning(f"DataFetchers: dolarapi falló ({e}) — probando Tavily")
         if partes:
@@ -187,7 +206,7 @@ class DataFetchers(WeatherFetcherMixin):
             )
             raise
 
-    async def _fetch_dolar_arg(self) -> Dict[str, Any]:
+    async def _fetch_dolar_arg(self, query: str = "") -> Dict[str, Any]:
         """
         Cotizaciones del dólar argentino vía dolarapi.com (gratis, sin API key).
         Devuelve el mismo formato que fetch_finance: {content, confidence, sources}.
@@ -217,6 +236,25 @@ class DataFetchers(WeatherFetcherMixin):
                 raise ValueError("dolarapi no devolvió cotizaciones")
 
             content = "💰 Cotización del dólar hoy:\n" + "\n".join(lines[:8])
+            conversion = _extraer_conversion_dolar(query)
+            if conversion:
+                monto, casa_pref = conversion
+                elegido = next(
+                    (d for d in data
+                     if casa_pref in str(d.get("nombre", d.get("casa", ""))).lower()
+                     or casa_pref == str(d.get("casa", "")).lower()),
+                    None,
+                )
+                if elegido is None:
+                    elegido = next((d for d in data if d.get("venta") is not None), None)
+                if elegido and elegido.get("venta") is not None:
+                    tasa = float(elegido["venta"])
+                    total = monto * tasa
+                    nombre = str(elegido.get("nombre", elegido.get("casa", casa_pref)))
+                    content += (
+                        f"\n\n💵 Conversión: US$ {monto:g} x ${tasa:,.0f} "
+                        f"({nombre} venta) = ${total:,.0f} ARS"
+                    ).replace(",", ".")
             content += "\nFuente: dolarapi.com"
 
             duration = time.time() - start

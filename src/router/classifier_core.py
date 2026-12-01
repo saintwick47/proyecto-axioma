@@ -38,6 +38,7 @@ import logging
 import re
 import time
 import json
+from functools import lru_cache
 from typing import Optional, Dict, Any, List, Tuple
 from pathlib import Path
 from datetime import datetime
@@ -183,6 +184,7 @@ def _load_shadow_model() -> dict[str, Any] | None:
         return None
 
 
+@lru_cache(maxsize=512)
 def _f2llm_predict(query: str) -> tuple[str | None, float, float]:
     """Predicción F2LLM+LinearSVC: (label, margen top1-top2, score top1)."""
     try:
@@ -256,14 +258,17 @@ def _log_router(query: str, task_type: str, model_selected: str,
                 from config.settings import settings as _rs
                 if (getattr(_rs, "router_shadow_mode", False)
                         and task_type not in ("INIT", "FACADE", "CORE", "PENDING", "UNKNOWN")):
-                    _shadow = _shadow_route(query)
-                    if _shadow != task_type:
-                        log.log_event("ROUTE_SHADOW",
-                                      f"old={task_type} shadow={_shadow}",
-                                      level="INFO",
-                                      extra={"task_type": task_type,
-                                             "shadow": _shadow,
-                                             "query_preview": query[:60]})
+                    _label, _margin, _score = _f2llm_predict(query)
+                    _shadow = _label or _shadow_route(query)
+                    log.log_event("ROUTE_SHADOW",
+                                  f"old={task_type} shadow={_shadow} margin={_margin:.3f}",
+                                  level="INFO",
+                                  extra={"task_type": task_type,
+                                         "shadow": _shadow,
+                                         "shadow_margin": round(_margin, 4),
+                                         "shadow_score": round(_score, 4),
+                                         "agreement": _shadow == task_type,
+                                         "query_preview": query[:60]})
             except Exception as _se:
                 logging.getLogger(__name__).debug("[ROUTE_SHADOW] %s", _se)
     except Exception as _d2e:

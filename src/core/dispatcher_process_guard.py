@@ -283,10 +283,17 @@ class DispatcherProcessGuardMixin:
             )
             if response.content:
                 asst_text = response.content if isinstance(response.content, str) else str(response.content)
-                gw.add_message(
-                    "assistant", asst_text, metadata=meta,
-                    source_type=source_type,
-                )
+                from src.core.dispatcher_handlers import expects_factual_grounding as _efg
+                if _efg(user_text) and not (getattr(response, "sources", None) or []):
+                    logger.info(
+                        "[MEMORY] No se persiste respuesta factual sin fuentes "
+                        "(session=%s, chars=%d)", session_id, len(asst_text),
+                    )
+                else:
+                    gw.add_message(
+                        "assistant", asst_text, metadata=meta,
+                        source_type=source_type,
+                    )
         except Exception as e:
             # Degradación: la memoria nunca debe romper el request.
             # ✅ ISSUE-019: un error de contrato acá = pérdida silenciosa de

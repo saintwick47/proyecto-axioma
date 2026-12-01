@@ -423,7 +423,8 @@ class APIDetector:
         específicamente por la ambigüedad de "tiempo" en WEATHER_PATTERNS
         (clima vs. duración/rendimiento) — ver TECH_CONTEXT_KEYWORDS.
         """
-        return any(kw in text_normalized for kw in self.TECH_CONTEXT_KEYWORDS)
+        return any(re.search(rf"\b{re.escape(kw)}\b", text_normalized)
+                   for kw in self.TECH_CONTEXT_KEYWORDS)
 
     def _is_weather_query(self, text: str) -> bool:
         """
@@ -463,6 +464,10 @@ class APIDetector:
             _log_classifier_api("weather_query", True, "bare_clima", text, {})
             return True
 
+        # "pronóstico del dólar" es finanzas/búsqueda, no clima.
+        if _is_finance_normalized(text_normalized):
+            _log_classifier_api("weather_query", False, "finance_guard", text, {})
+            return False
         result = _is_weather_normalized(text_normalized)
         if result:
             matched = next((p for p in self.WEATHER_PATTERNS if re.search(p, text_normalized, re.I)), None)
@@ -501,6 +506,13 @@ class APIDetector:
             )
             return False
         text_normalized = self._normalize_text(text)
+        # Un pedido explícito de búsqueda o un porcentaje no es cotización.
+        if re.search(r"\b(busca|buscá|buscame)\b", text_normalized):
+            _log_classifier_api("finance_query", False, "search_guard", text, {})
+            return False
+        if re.search(r"\b\d+\s*%", text_normalized):
+            _log_classifier_api("finance_query", False, "percentage_guard", text, {})
+            return False
         # Riesgo país de otro país: la API solo publica Argentina; ir a web.
         if "riesgo pais" in text_normalized and _pais_no_argentina(text_normalized):
             _log_classifier_api("finance_query", False, "pais_no_argentina", text, {})
@@ -513,6 +525,10 @@ class APIDetector:
     def _is_time_query(self, text: str) -> bool:
         """Detecta si es consulta sobre la hora."""
         text_normalized = self._normalize_text(text)
+        if (re.search(r"\b(hasta que hora|horario|atiende|abre|cierra)\b", text_normalized)
+                and not re.search(r"\b(que hora es|hora actual|hora en|zona horaria)\b", text_normalized)):
+            _log_classifier_api("time_query", False, "service_schedule_guard", text, {})
+            return False
         result = any(re.search(p, text_normalized, re.I) for p in self.TIME_PATTERNS)
         if result:
             matched = next((p for p in self.TIME_PATTERNS if re.search(p, text_normalized, re.I)), None)
@@ -535,6 +551,10 @@ class APIDetector:
         if re.search(r"\bnoticias?\s+(hay\s+)?(sobre|acerca de)\b", text_normalized):
             _log_classifier_api("web_search_query", True, "noticia_tematica", text, {})
             return True
+            if re.search(r"\b(busca|buscá|buscame)\b.*\b(pronostico|precio|cotizacion|dolar|euro)\b",
+                         text_normalized):
+                _log_classifier_api("web_search_query", True, "busqueda_dato", text, {})
+                return True
         result = any(re.search(p, text_normalized, re.I) for p in self.WEB_SEARCH_PATTERNS)
         if result:
             matched = next((p for p in self.WEB_SEARCH_PATTERNS if re.search(p, text_normalized, re.I)), None)

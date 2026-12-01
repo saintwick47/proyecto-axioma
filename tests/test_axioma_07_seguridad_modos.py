@@ -866,3 +866,62 @@ def test_router_f2llm_primario_solo_con_flag(monkeypatch):
     r = IntentClassifier().classify(q)
     assert r["task_type"] == "weather_query"
     assert r["method"] == "f2llm_primary"
+
+
+def test_router_f2llm_primario_no_rescata_rutas_pesadas(monkeypatch):
+    from config.settings import settings
+    from src.router.classifier import IntentClassifier
+
+    monkeypatch.setattr(settings, "router_semantic_primary_enabled", True)
+    monkeypatch.setattr("src.router.classifier._f2llm_predict",
+                        lambda _text: ("web_search", 0.9, 1.0))
+    r = IntentClassifier().classify("¿hace falta campera el domingo?")
+    assert r["task_type"] == "general_chat"
+
+
+def test_falsos_positivos_de_clima_finanzas_y_hora():
+    from config.settings import settings
+    from src.router.classifier import IntentClassifier
+
+    settings.router_shadow_mode = False
+    settings.router_semantic_primary_enabled = False
+    casos = {
+        "buscá el pronóstico del dólar para fin de año": "web_search",
+        "¿cuánto es 15% de 2340 pesos?": "general_chat",
+        "¿hasta qué hora atiende el banco hoy en VGB?": "general_chat",
+        "pronóstico del tiempo para mañana": "weather_query",
+        "qué hora es": "time_query",
+        "¿cuántos pesos son 100 dólares?": "finance_query",
+    }
+    clf = IntentClassifier()
+    for query, esperado in casos.items():
+        assert clf.classify(query)["task_type"] == esperado, query
+
+
+def test_clima_con_capital_no_es_contexto_tecnico():
+    from src.router.classifier import IntentClassifier
+
+    q = ("tengo que viajar mañana a cordoba capital y no se como estara el tiempo,"
+         "dame el pronostico para mañana")
+    assert IntentClassifier().classify(q)["task_type"] == "weather_query"
+
+
+def test_crear_detector_no_es_comando_de_sistema():
+    from src.core.dispatcher_process import _is_system_command_intent
+    from src.router.classifier import IntentClassifier
+
+    q = "crea un detector de coneccion a internet en pyton que me avise cuando se corta"
+    assert _is_system_command_intent(q) is False
+    assert IntentClassifier().classify(q)["task_type"] == "code_generation"
+    assert _is_system_command_intent("Creá una carpeta en ~/Escritorio/Prueba AXIOMA") is True
+
+
+def test_web_vacia_y_conversion_financiera():
+    from src.core.dispatcher_handlers_extra import _web_result_empty
+    from src.handlers.data_fetchers import _extraer_conversion_dolar
+
+    assert _web_result_empty("") is True
+    assert _web_result_empty("No results") is True
+    assert _web_result_empty("Resultado real con contenido suficiente") is False
+    assert _extraer_conversion_dolar("pagar 10 dólares con MercadoPago") == (10.0, "tarjeta")
+    assert _extraer_conversion_dolar("cuántos pesos son 100 dólares") == (100.0, "oficial")

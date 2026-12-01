@@ -27,7 +27,7 @@ import base64
 import json
 from types import SimpleNamespace
 from typing import Optional, Dict, Any, List
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from src.domain.entities import Message, Response
 from config.settings import settings
 
@@ -86,6 +86,14 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════════
 _GROUNDING_MAX_CHARS = 2500
 _GROUNDING_MAX_FUENTES = 5
+
+def _web_result_empty(output: object) -> bool:
+    """True si web_search no trajo material verificable (vacío/eco mínimo)."""
+    text = str(output or "").strip()
+    if len(text) < 20:
+        return True
+    return text.lower() in {"[]", "{}", "null", "none", "no results", "sin resultados"}
+
 
 class DispatcherHandlersExtraMixin(DispatcherHandlersExtraCodeMixin, DispatcherPlanMixin):
     """Handlers movidos en el refactor 50/50 (v0.6.8mm).
@@ -396,9 +404,10 @@ class DispatcherHandlersExtraMixin(DispatcherHandlersExtraCodeMixin, DispatcherP
                     _res_g = await executor.run(
                         "web_search", context=_ctx_g, query=message.content)
                     if _res_g.success and _res_g.output:
-                        _txt_g = str(_res_g.output)[:_GROUNDING_MAX_CHARS]
+                        _full_g = str(_res_g.output)
                         _fuentes_grounding = list(dict.fromkeys(
-                            re.findall(r"https?://[^\s)\]\"'>]+", _txt_g)))[:_GROUNDING_MAX_FUENTES]
+                            re.findall(r"https?://[^\s)\]\"'>]+", _full_g)))[:_GROUNDING_MAX_FUENTES]
+                        _txt_g = _full_g[:_GROUNDING_MAX_CHARS] + ("…" if len(_full_g) > _GROUNDING_MAX_CHARS else "")
                         _bloque = (
                             "\n\nDATOS DE BÚSQUEDA WEB ya obtenidos para esta "
                             "consulta (no hace falta llamar web_search): citá la "
@@ -540,6 +549,19 @@ class DispatcherHandlersExtraMixin(DispatcherHandlersExtraCodeMixin, DispatcherP
                             )
                         raw_output = (tool_result.output if tool_result.success
                                       else f"Error: {tool_result.error}")
+                        if tool_name == "web_search" and _web_result_empty(raw_output):
+                            _log_event("DISPATCHER", "web_search sin resultados verificables",
+                                       extra={"tool": tool_name, "query_preview": (message.content or "")[:60]})
+                            _lat = (datetime.now(UTC) - start_time).total_seconds() * 1000
+                            return Response(
+                                content=("No encontré resultados verificables para esa búsqueda. "
+                                         "No voy a responder con datos inventados; reformulá la consulta "
+                                         "o probá con otra fuente."),
+                                session_id=session_id, model_used=settings.llm_default_model,
+                                task_type=task_type, latency_ms=_lat, confidence=0.4,
+                                sources=[], validation_passed=True, error=None,
+                                metadata={"tool_empty": True, "unverified_factual": False},
+                            )
                     except Exception as _tool_err:
                         _log_error(_tool_err, "_handle_chat.tool_exec",
                                    extra_info={"tool": tool_name, "task_type": task_type})

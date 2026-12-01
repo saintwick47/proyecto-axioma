@@ -214,7 +214,7 @@ class TestScrubSecrets:
 # ════════════════════════════════════════════════════════════════
 
 def _parchear(monkeypatch, f):
-    async def dolar():
+    async def dolar(_query=""):
         return {"content": "DOLAR", "confidence": 0.9, "sources": []}
 
     async def riesgo(_query=""):

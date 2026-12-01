@@ -799,6 +799,11 @@ class TestChatGroundingFactual:
         assert '<fuente_externa>' in contenido
         assert len(contenido) < 3200
 
+    def test_grounding_no_pierde_urls_al_final_del_texto(self):
+        resp, _ = self._correr(
+            self.CONSULTA, salida=('x' * 3000) + '\nhttps://al-final.example/fuente')
+        assert any('al-final.example' in s for s in (resp.sources or []))
+
     def test_consulta_no_factual_no_busca(self):
         resp, ejecutadas = self._correr("Hola, ¿cómo estás?")
         check("una consulta de charla no dispara búsqueda",

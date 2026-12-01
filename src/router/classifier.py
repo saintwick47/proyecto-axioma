@@ -148,6 +148,11 @@ def _semantic_client() -> Any:
     return _SEM_CLIENT
 
 
+_PRIMARY_SAFE_ROUTES = frozenset({
+    "general_chat", "content_creation", "weather_query", "finance_query",
+})
+
+
 class IntentClassifier(ClassifierExternalDataMixin):
     """
     Facade orquestador para clasificación de intenciones con APIs externas.
@@ -500,9 +505,10 @@ class IntentClassifier(ClassifierExternalDataMixin):
 
         # F2LLM primario (opt-in): sólo rescata un general_chat; no pisa rutas duras.
         if (settings.router_semantic_primary_enabled
-                and result["task_type"] == TaskType.GENERAL_CHAT.value):
+                and result["task_type"] in (TaskType.GENERAL_CHAT.value,
+                                             TaskType.CONTENT_CREATION.value)):
             _label, _margin, _score = _f2llm_predict(text)
-            if _label and _margin >= 0.15:
+            if _label and _label in _PRIMARY_SAFE_ROUTES and _margin >= 0.15:
                 result["task_type"] = _ensure_str_task_type(_label)
                 result["confidence"] = round(min(0.90, 0.55 + _margin * 0.25), 3)
                 result["method"] = "f2llm_primary"

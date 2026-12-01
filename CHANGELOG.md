@@ -3493,3 +3493,29 @@ Orden ejecutado según feedback: 0 (fix bug) → B mínimo (write-path) → 1
 - 120 consultas reales: 40 discrepancias; el primario no reemplaza el ruteo.
 - `.env` local: `ROUTER_SHADOW_MODE=true`, `ROUTER_SEMANTIC_PRIMARY_ENABLED=false`.
 - Keywords intactas; documentado en README/README_TECNICO y memoria.
+
+### Canary tool y fixes de revisión (2026-11-30)
+
+- Excepción R14 autorizada: `tools/canary_ruteo.py` (un solo archivo).
+- Fase 3: URLs extraídas antes del recorte; test de URL al final.
+- Shadow: log completo con margen/score/agreement y caché LRU.
+- Primario: limitado a rutas livianas; no rescata web/código.
+- `.gitignore`: `data/canary/`.
+- Canary selftest OK; extracción real 0 filas porque no hay líneas ROUTE.
+
+### Corrección de tres falsos positivos activos (2026-12-01)
+
+- "buscá el pronóstico del dólar…" → `web_search` (antes clima).
+- "¿cuánto es 15% de 2340 pesos?" → `general_chat` (antes finanzas).
+- "¿hasta qué hora atiende el banco…?" → `general_chat` (antes hora).
+- Se conservaron "pronóstico del tiempo", "qué hora es" y "cuántos pesos son 100 dólares".
+- Test de regresión con los seis casos; la regla de farmacia/horario conserva `web_search`.
+
+### Blindaje contra alucinaciones y conversión (2026-12-01)
+
+- `web_search` vacía: respuesta determinística "No encontré resultados verificables"; no se
+  invita al LLM a inventar.
+- Conversión de divisas: `10 dólares con MercadoPago` usa la cotización tarjeta y muestra el total
+  en ARS; verificado contra dolarapi.
+- Memoria: una respuesta factual sin fuentes no se persiste como mensaje assistant.
+- Canary: 5 filas reales extraídas de `reg_error_old.txt`; sin `expected_route`.

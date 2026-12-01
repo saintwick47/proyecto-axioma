@@ -250,11 +250,17 @@ class ClassifierKeywordRulesMixin:
         )
         # Falsos positivos medidos en el heldout semántico (2026-11-29).
         _text_sin_comillas = _text_no_quotes
-        if re.search(r"\bcarta de renuncia\b", _text_sin_comillas):
-            return TaskType.GENERAL_CHAT.value, 0.8
+        # Horarios de comercio/farmacia: dato web antes de la guarda de hora.
         if re.search(r"\b(farmacia|comercio|local|negocio)\b", _text_sin_comillas) and re.search(
                 r"\b(abre|abren|cierra|cierran|horario|hasta que hora)\b", _text_sin_comillas):
             return TaskType.WEB_SEARCH.value, 0.8
+        if re.search(r"\b\d+\s*%", _text_sin_comillas):
+            return TaskType.GENERAL_CHAT.value, 0.8
+        if (re.search(r"\b(hasta que hora|horario|atiende|abre|cierra)\b", _text_sin_comillas)
+                and not re.search(r"\b(que hora es|hora actual|hora en|zona horaria)\b", _text_sin_comillas)):
+            return TaskType.GENERAL_CHAT.value, 0.8
+        if re.search(r"\bcarta de renuncia\b", _text_sin_comillas):
+            return TaskType.GENERAL_CHAT.value, 0.8
         if re.search(r"\bparo\b", _text_sin_comillas) and re.search(
                 r"\b(transporte|colectivos|trenes|servicio)\b", _text_sin_comillas):
             return TaskType.NEWS_SEARCH.value, 0.8

@@ -139,6 +139,9 @@ def _is_system_command_intent(query: str) -> bool:
         return bool(re.search(r"\b(archivo|carpeta|directorio|ruta|portapapeles|clipboard)\b|[/~]", rest))
     if first == "volumen":
         return bool(re.search(r"\d|sub[ií]|baj[aá]|pon[eé]", rest))
+    if first in {"crear", "creá", "crea", "mkdir"}:
+        # "creá un detector/script" es código, no una carpeta del sistema.
+        return bool(re.search(r"\b(carpeta|directorio|folder)\b|[/~]", rest))
     return True
 
 

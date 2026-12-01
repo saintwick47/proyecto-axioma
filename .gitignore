@@ -380,3 +380,6 @@ planes para axioma/
 tools/netron/
 tools/actron/
 tests/test_netron.py
+
+# Canary con datos reales redactados (local, no versionar)
+data/canary/
