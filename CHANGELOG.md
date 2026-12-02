@@ -3519,3 +3519,11 @@ Orden ejecutado según feedback: 0 (fix bug) → B mínimo (write-path) → 1
   en ARS; verificado contra dolarapi.
 - Memoria: una respuesta factual sin fuentes no se persiste como mensaje assistant.
 - Canary: 5 filas reales extraídas de `reg_error_old.txt`; sin `expected_route`.
+
+### Canary replay y cobertura documental (2026-12-02)
+
+- `tools/canary_ruteo.py replay`: 206 consultas históricas reproducidas, 211 filas en
+  `data/canary/canary.jsonl` (0600), 89 discrepancias activo↔shadow; sin `expected_route`.
+- Parser del canary acepta margen/score/agreement del log nuevo; `selftest` OK.
+- Validador documental reconoce clases y métodos en encabezados/tablas Markdown: cobertura
+  56,9% → 66,6%.

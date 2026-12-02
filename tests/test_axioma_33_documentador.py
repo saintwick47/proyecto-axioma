@@ -263,3 +263,18 @@ def test_secciones_10_y_13_avisan_si_falta_data():
     generador = MarkdownDocGenerator(fake)
     assert "no disponible en este entorno" in generador._memoria()
     assert "no disponible en este entorno" in generador._configuracion()
+
+
+def test_parser_reconoce_clases_y_metodos_del_markdown(tmp_path):
+    from validate_docs import parse_documented_symbols
+
+    doc = tmp_path / "doc.md"
+    doc.write_text(
+        "#### `class DataFetchers(...)`\n"
+        "| DataFetchers.fetch_finance | src/handlers/data_fetchers.py |\n"
+        "`_extraer_conversion_dolar`\n",
+        encoding="utf-8",
+    )
+    symbols = parse_documented_symbols(doc)
+    assert "DataFetchers" in symbols
+    assert "DataFetchers.fetch_finance" in symbols

@@ -432,3 +432,6 @@ axioma/
 ```
 
 en `docs/STRUCTURE_REPORT.md` (ese archivo no se publica).
+
+- Canary del router: `python tools/canary_ruteo.py replay --db data/memory/axioma.db`; las filas
+  quedan en `data/canary/` (local, 0600) y requieren etiquetado humano.

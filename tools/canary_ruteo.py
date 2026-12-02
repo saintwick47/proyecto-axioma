@@ -308,6 +308,78 @@ def cmd_extract(a: argparse.Namespace) -> int:
     return 0
 
 
+def replay_rows(msgs: list[dict[str, Any]], classify_fn: Any, shadow_fn: Any,
+                sys_fn: Any) -> list[dict[str, Any]]:
+    """Reproduce consultas históricas contra clasificador activo y shadow."""
+    out: list[dict[str, Any]] = []
+    vistos: set[str] = set()
+    for msg in msgs:
+        texto = (msg["content"] or "").strip()
+        clave = _fold(texto)
+        if len(texto) < 3 or clave in vistos:
+            continue
+        vistos.add(clave)
+        res = classify_fn(texto)
+        ruta = canon(res["task_type"])
+        metodo = res.get("method", "")
+        conf = float(res.get("confidence", 0.0))
+        pre = bool(sys_fn(texto))
+        if pre:
+            ruta, metodo = "system_control", "first_word_system_verb(replay)"
+        label, margen, score = shadow_fn(texto)
+        query = redact(texto)
+        ts = msg["ts"].isoformat(timespec="seconds")
+        out.append({
+            "id": _row_id(ts, query), "timestamp": ts, "session_id": msg["session_id"],
+            "query": query, "query_full": True, "source": msg["source"],
+            "active_route": ruta, "active_method": metodo, "active_conf": conf,
+            "shadow_route": canon(label) if label else ruta,
+            "shadow_inferred": not label,
+            "shadow_margin": round(margen, 4) if label else None,
+            "shadow_score": round(score, 4) if label else None,
+            "system_prerouted": pre, "tools_ejecutadas": None,
+            "latency_ms": None, "error": None, "response_ok": None,
+            "expected_route": None, "acceptable_routes": [], "ambiguous": False,
+            "label_notes": "", "origin": "replay",
+        })
+    return out
+
+
+def cmd_replay(a: argparse.Namespace) -> int:
+    since = datetime.fromisoformat(a.since) if a.since else None
+    msgs = load_messages(Path(a.db), since)
+    if a.limit:
+        msgs = msgs[-a.limit:]
+    if not msgs:
+        print("La DB no tiene consultas de usuario en ese rango.")
+        return 1
+    from src.router.classifier import IntentClassifier
+    from src.router.classifier_core import _f2llm_predict
+    try:
+        from src.core.dispatcher_process import _is_system_command_intent as sys_fn
+    except Exception as exc:
+        print(f"⚠️  sin pre-ruteo de sistema ({exc}); system_prerouted=False")
+
+        def sys_fn(_text: str) -> bool:
+            return False
+    nuevas = replay_rows(msgs, IntentClassifier().classify, _f2llm_predict, sys_fn)
+    previas = {r["id"]: r for r in load_rows(Path(a.out))}
+    vistos = {_fold(r["query"]) for r in previas.values()}
+    agregadas = 0
+    for row in nuevas:
+        if row["id"] not in previas and _fold(row["query"]) not in vistos:
+            previas[row["id"]] = row
+            vistos.add(_fold(row["query"]))
+            agregadas += 1
+    _atomic_write(Path(a.out), previas.values())
+    disc = sum(1 for r in nuevas if canon(r["active_route"]) != canon(r["shadow_route"]))
+    print(f"Consultas reproducidas: {len(nuevas)} · filas nuevas: {agregadas} · "
+          f"total: {len(previas)} → {a.out}")
+    print(f"Discrepancias activo≠shadow: {disc} (incluye rutas fuera de las 7 etiquetas del shadow)")
+    print("Revisá el archivo antes de compartirlo: la redacción automática no es infalible.")
+    return 0
+
+
 # ───────────────────────── label ─────────────────────────
 def _pick_sample(rows: list[dict[str, Any]], n: int, seed: int, solo_disc: bool) -> list[dict[str, Any]]:
     pend = [r for r in rows if not r.get("expected_route")]
@@ -534,6 +606,11 @@ def main() -> int:
     e.add_argument("--out", default=str(DEFAULT_FILE))
     e.add_argument("--since", help="solo desde esta fecha (YYYY-MM-DD)")
     e.add_argument("--recompute-shadow", action="store_true", help="recalcula shadow+margen+score sobre la consulta completa")
+    rp = sub.add_parser("replay", help="reproduce consultas históricas de la DB")
+    rp.add_argument("--db", default=str(DEFAULT_DB))
+    rp.add_argument("--out", default=str(DEFAULT_FILE))
+    rp.add_argument("--since", help="solo desde esta fecha (YYYY-MM-DD)")
+    rp.add_argument("--limit", type=int, default=0, help="solo las últimas N consultas")
     lb = sub.add_parser("label")
     lb.add_argument("--file", default=str(DEFAULT_FILE))
     lb.add_argument("--sample", type=int, default=60)
@@ -543,7 +620,8 @@ def main() -> int:
     r.add_argument("--file", default=str(DEFAULT_FILE))
     sub.add_parser("selftest")
     a = ap.parse_args()
-    return {"extract": cmd_extract, "label": cmd_label, "report": cmd_report, "selftest": cmd_selftest}[a.cmd](a)
+    return {"extract": cmd_extract, "replay": cmd_replay, "label": cmd_label,
+      "report": cmd_report, "selftest": cmd_selftest}[a.cmd](a)
 
 
 if __name__ == "__main__":
