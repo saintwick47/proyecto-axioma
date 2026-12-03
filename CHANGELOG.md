@@ -145,7 +145,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `migracion_dims.py` detecta el desajuste, **re-embebe** el texto y recrea la tabla (probado sobre
   una copia de los datos reales: 818 filas conservadas, ~35 s). LanceDB OSS no tiene `rename_table`.
 
-## [0.7.9]
+## [0.7.10] — 2026-12-03
 
 ### Automatizaciones nativas y autonomía controlada
 
@@ -166,6 +166,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Conversión de dólares a pesos y `dolarblue` concatenado.
 - Respuestas factuales sin fuente no se persisten como verdad.
 
+## [0.7.9]
 
 ### Arranque en Windows: sin proxy, con más tiempo y con los logs del contenedor (2026-11-05)
 
