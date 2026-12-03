@@ -9,26 +9,18 @@ try:
     from .axioma_report import check
 except ImportError:  # pragma: no cover
     from axioma_report import check
-
-
 # ════════════════════════════════════════════════════════════════# CONTENIDO FUSIONADO (ver ISSUE-057): este archivo absorbió otros por tema# ════════════════════════════════════════════════════════════════
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 SECTION = "23. Observabilidad (degradación + feedback)"
 _LOG = logging.getLogger("axioma.test.observabilidad")
-
-
 def _deg():
     from src.utils import degradation as d
     return d
-
-
 def _comp():
     from src.core import feedback_loop_components as c
     return c
-
-
 def _rec(signal, feedback_type=None, task="general_chat", agent="WebDispatcher"):
     c = _comp()
     return c.FeedbackRecord(
@@ -36,8 +28,6 @@ def _rec(signal, feedback_type=None, task="general_chat", agent="WebDispatcher")
         query="q", response="r", timestamp=datetime.now(timezone.utc),
         feedback_type=feedback_type or c.FeedbackType.IMPLICIT,
         signal_or_rating=signal)
-
-
 class TestDegradationMetrics:
     def setup_method(self):
         _deg().reset_degradation_stats()
@@ -122,7 +112,7 @@ class TestDegradationMetrics:
         try:
             json.dumps(d.degradation_stats())
             ok = True
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             ok = False
             logging.getLogger(__name__).debug(f"[test] {e}")
         check("stats serializables a JSON", ok, "json.dumps OK", SECTION)
@@ -253,7 +243,7 @@ class TestFeedbackBreakdown:
         try:
             json.dumps(got)
             ok = True
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             ok = False
             logging.getLogger(__name__).debug(f"[test] {e}")
         check("breakdown serializable", ok, "json.dumps OK", SECTION)
@@ -305,7 +295,7 @@ class TestObservabilityEndpoints:
         try:
             json.dumps(payloads)
             ok = True
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             ok = False
             logging.getLogger(__name__).debug(f"[test] {e}")
         check("respuestas JSON-serializables", ok, "json.dumps OK", SECTION)
@@ -387,7 +377,7 @@ class TestHealthSnapshot:
         try:
             json.dumps(snap)
             ok = True
-        except Exception:  # noqa: BLE001
+        except Exception:
             ok = False
         check("snapshot serializable", ok, "json.dumps OK", SECTION_2)
         assert ok
@@ -541,7 +531,7 @@ ui.run(port=8190, show=False, reload=False, storage_secret='test-secret')
         try:
             asyncio.run(scenario())
             ok, detalle = True, "badge cambió de 🟢 sano a 🔴 con errores"
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             ok, detalle = False, f"{type(e).__name__}: {e}"
         check("el badge refleja el estado en la UI real", ok, detalle, SECTION_2)
         assert ok
@@ -622,7 +612,7 @@ class TestIdleUpdateTimer:
             c._schedule_ui(lambda: None)
             c._process_pending_updates()
             ok = True
-        except Exception:  # noqa: BLE001
+        except Exception:
             ok = False
         check("timer roto no rompe la UI", ok, "sin excepción", SECTION_2)
         assert ok
@@ -651,7 +641,9 @@ class TestEWMAVivoYTelemetria:
 
     def test_la_telemetria_persiste_en_su_db(self, tmp_path):
         """La tabla `interaction_metrics` (que no existía) se crea y se alimenta."""
-        import asyncio, sqlite3
+        import asyncio
+        import sqlite3
+
         from src.core.feedback_loop_components import ImplicitSignal
         loop = self._loop(tmp_path)
         asyncio.run(loop.record_implicit("s", "general_chat", "LLM_Chat",
@@ -667,6 +659,7 @@ class TestEWMAVivoYTelemetria:
     def test_senal_neutra_no_penaliza_la_calidad(self, tmp_path):
         """`ROUTED` es neutra: antes diluía la tasa de éxito y bloqueaba umbrales."""
         import asyncio
+
         from src.core.feedback_loop_components import ImplicitSignal
         loop = self._loop(tmp_path)
         for _ in range(5):
@@ -684,7 +677,8 @@ class TestEWMAVivoYTelemetria:
 
     def test_tasa_de_exito_sobre_decididas(self, tmp_path):
         import asyncio
-        from src.core.feedback_loop_components import (ExplicitRating)
+
+        from src.core.feedback_loop_components import ExplicitRating
         loop = self._loop(tmp_path)
         asyncio.run(loop.record_explicit("s", "general_chat", "LLM_Chat", "q", "r",
                                          ExplicitRating.GOOD))
@@ -698,8 +692,9 @@ class TestEWMAVivoYTelemetria:
     def test_gate_proactivo_no_bloquea_sin_evidencia(self, tmp_path):
         """Sin señales decididas el gate devuelve 1.0 (no bloquear por falta de datos)."""
         import asyncio
-        from src.core.proactive_engine import ProactiveEngine
+
         from src.core.feedback_loop_components import ImplicitSignal
+        from src.core.proactive_engine import ProactiveEngine
         loop = self._loop(tmp_path)
         asyncio.run(loop.record_implicit("s", "general_chat", "LLM_Chat",
                                          "q", "r", ImplicitSignal.ROUTED))
@@ -722,6 +717,7 @@ class TestEWMAVivoYTelemetria:
     def test_el_endpoint_expone_umbrales(self, tmp_path):
         """`/feedback/stats` muestra los umbrales EWMA por tarea."""
         import asyncio
+
         from src.interfaces.web import routes_extended as R
         got = asyncio.run(R.get_feedback_stats())
         check("payload con thresholds", "thresholds" in got,
@@ -745,7 +741,9 @@ class TestTelemetriaP11Completa:
                             db_path=str(tmp_path / "axioma.db"))
 
     def test_la_fila_tiene_todos_los_campos(self, tmp_path):
-        import asyncio, sqlite3
+        import asyncio
+        import sqlite3
+
         from src.core.feedback_loop_components import ImplicitSignal
         loop = self._loop(tmp_path)
         asyncio.run(loop.record_implicit(
@@ -767,7 +765,9 @@ class TestTelemetriaP11Completa:
 
     def test_las_fuentes_del_agente_llegan_a_la_telemetria(self, tmp_path):
         """Cadena completa: `to_response()` → `num_sources`."""
-        import asyncio, sqlite3
+        import asyncio
+        import sqlite3
+
         from src.agents.base import AgentResult
         from src.core.feedback_loop_components import ImplicitSignal
         resp = AgentResult(success=True, content="x", agent_type="researcher",
@@ -795,6 +795,7 @@ class TestTelemetriaP11Completa:
 class TestUsoDeTokensEnLaTelemetria:
     def test_tokens_de_respuesta_lee_los_contadores_de_ollama(self):
         import types
+
         from src.llm.client_base import tokens_de_respuesta
         uso = tokens_de_respuesta(types.SimpleNamespace(prompt_eval_count=461, eval_count=137))
         check("lee prompt_eval_count y eval_count", uso == {"tokens_prompt": 461, "tokens_generated": 137},
@@ -811,6 +812,7 @@ class TestUsoDeTokensEnLaTelemetria:
     def test_generate_propaga_el_uso_al_agent_result(self):
         """Cadena completa: `_generate` → thread-local → `AgentResult.metadata`."""
         import types
+
         from src.agents.base import AgentResult, BaseAgent
 
         class ClienteFalso:
@@ -838,7 +840,8 @@ class TestUsoDeTokensEnLaTelemetria:
     def test_el_uso_se_consume_una_sola_vez(self):
         """No puede quedar pegado a un resultado posterior del mismo hilo."""
         import types
-        from src.agents.base import AgentResult, BaseAgent, _USO_LLM
+
+        from src.agents.base import _USO_LLM, AgentResult, BaseAgent
 
         class ClienteFalso:
             def generate(self, **_kw):
@@ -870,6 +873,7 @@ class TestUsoDeTokensEnLaTelemetria:
 
     def test_el_trace_toma_los_tokens_del_metadata(self):
         import types
+
         from src.core.dispatcher_process import _code_trace_fields
         f = _code_trace_fields(types.SimpleNamespace(
             metadata={"tokens_prompt": 300, "tokens_generated": 42}, validation_passed=True))
@@ -879,6 +883,7 @@ class TestUsoDeTokensEnLaTelemetria:
 
     def test_el_trace_sin_metadata_no_rompe(self):
         import types
+
         from src.core.dispatcher_process import _code_trace_fields
         f = _code_trace_fields(types.SimpleNamespace(metadata=None))
         check("sin metadata → 0 (sin excepción)",

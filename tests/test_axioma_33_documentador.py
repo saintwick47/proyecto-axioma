@@ -221,13 +221,13 @@ def test_validate_usa_el_validador_real_y_falla_bajo_umbral(documento):
     validador = DOC_DIR / "validate_docs.py"
     comando = [sys.executable, str(validador), "--doc", str(documento.path)]
 
-    aprobado = subprocess.run(comando + ["--min-coverage", "1"],
+    aprobado = subprocess.run([*comando, "--min-coverage", "1"],
                               capture_output=True, text=True, timeout=120)
     assert aprobado.returncode == 0, aprobado.stdout + aprobado.stderr
     assert "Cobertura obtenida" in aprobado.stdout
     assert "Símbolos reales encontrados" in aprobado.stdout
 
-    reprobado = subprocess.run(comando + ["--min-coverage", "99"],
+    reprobado = subprocess.run([*comando, "--min-coverage", "99"],
                                capture_output=True, text=True, timeout=120)
     assert reprobado.returncode == 1, reprobado.stdout
     assert "FALLIDO" in reprobado.stdout

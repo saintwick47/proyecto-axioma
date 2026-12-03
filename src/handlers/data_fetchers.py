@@ -17,7 +17,7 @@ import logging
 import re
 import time
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any
 
 import httpx
 import pytz
@@ -58,12 +58,11 @@ def _news_topic(query: str) -> str:
 # compartido _log_api_call) se movió a data_fetchers_weather.py.
 # Se re-exporta para no romper la API pública del módulo
 # (`from .data_fetchers import DataFetchers, get_coordinates`).
-from .data_fetchers_weather import (  # noqa: E402,F401
+from .data_fetchers_weather import (  # noqa: E402
     WeatherFetcherMixin,
-    get_coordinates,
     _log_api_call,
+    get_coordinates,
 )
-
 
 # ============================================================================
 # CLASE PRINCIPAL — CAPA DE ACCESO A DATOS
@@ -109,7 +108,7 @@ class DataFetchers(WeatherFetcherMixin):
     # FETCHERS DE API
     # ═══════════════════════════════════════════════════════════
 
-    async def fetch_finance(self, query: str) -> Dict[str, Any]:
+    async def fetch_finance(self, query: str) -> dict[str, Any]:
         """
         Datos financieros: dolarapi.com (gratis, sin key) para dólar argentino;
         Tavily como general (requiere TAVILY_API_KEY).
@@ -124,7 +123,7 @@ class DataFetchers(WeatherFetcherMixin):
         #   · "dólar y riesgo país" devolvía SOLO el dólar (esta rama retornaba antes);
         #   · "riesgo país de Argentina y Brasil" devolvía solo Argentina, sin aclarar nada.
         # Ahora se combinan los pedidos y se avisa qué país no tiene fuente.
-        partes: List[str] = []
+        partes: list[str] = []
         quiere_riesgo = bool(re.search(r"riesgo\s*pa[ií]s", query.lower()))
         quiere_dolar = bool(re.search(r"\bd[oó]lar(?:es|blue)?\b", query.lower()))
         if quiere_riesgo:
@@ -206,7 +205,7 @@ class DataFetchers(WeatherFetcherMixin):
             )
             raise
 
-    async def _fetch_dolar_arg(self, query: str = "") -> Dict[str, Any]:
+    async def _fetch_dolar_arg(self, query: str = "") -> dict[str, Any]:
         """
         Cotizaciones del dólar argentino vía dolarapi.com (gratis, sin API key).
         Devuelve el mismo formato que fetch_finance: {content, confidence, sources}.
@@ -218,7 +217,7 @@ class DataFetchers(WeatherFetcherMixin):
                 resp.raise_for_status()
                 data = resp.json()
 
-            lines: List[str] = []
+            lines: list[str] = []
             seen: set = set()
             for d in data:
                 casa = d.get("casa") or d.get("nombre", "")
@@ -276,7 +275,7 @@ class DataFetchers(WeatherFetcherMixin):
             )
             raise
 
-    async def _fetch_riesgo_pais(self, query: str = "") -> Dict[str, Any]:
+    async def _fetch_riesgo_pais(self, query: str = "") -> dict[str, Any]:
         """Riesgo país argentino (EMBI) vía argentinadatos.com, en UNA línea.
 
         Pedido del usuario (2026-11-08): *"lo que se busca es el número del riesgo país que tiene
@@ -352,7 +351,7 @@ class DataFetchers(WeatherFetcherMixin):
             _log_api_call("argentinadatos", "response", success=False, error=str(e))
             raise
 
-    async def fetch_time(self, query: str) -> Dict[str, Any]:
+    async def fetch_time(self, query: str) -> dict[str, Any]:
         """
         Hora/fecha del sistema.
         """
@@ -392,7 +391,7 @@ class DataFetchers(WeatherFetcherMixin):
             "sources": ["sistema"],
         }
 
-    async def fetch_news(self, query: str) -> Dict[str, Any]:
+    async def fetch_news(self, query: str) -> dict[str, Any]:
         """
         NewsAPI: noticias recientes.
         """

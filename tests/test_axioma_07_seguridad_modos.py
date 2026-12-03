@@ -9,27 +9,19 @@
 # y EventBus/SecurityListener.
 # ═══════════════════════════════════════════════════════════════
 from __future__ import annotations
-
 import asyncio
 import json
 import sys
 from pathlib import Path
-
-
 try:
-    from .axioma_report import section, check
+    from .axioma_report import check, section
 except ImportError:  # pragma: no cover
-    from axioma_report import section, check
-
+    from axioma_report import check, section
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SECTION = "7. Seguridad: RuntimeMode, sandbox fail-closed, auditoría y eventos"
-
-
 # ═══════════════════════════════════════════════════════════════
 # 7A. FASE 1 — RuntimeMode + SandboxUnavailableError + DENY
 # ═══════════════════════════════════════════════════════════════
-
-
 class TestRuntimeMode:
     def test_runtime_mode_enum(self):
         section(SECTION)
@@ -46,7 +38,6 @@ class TestRuntimeMode:
               RuntimeMode.CODE_MODE.allows_file_write() is True, "True", SECTION)
         check("MINIMAL no permite escritura",
               RuntimeMode.MINIMAL.allows_file_write() is False, "False", SECTION)
-
     def test_allowed_permission_level(self):
         from src.domain.types import RuntimeMode
         from src.tools_mcp.tool_base import ToolPermission
@@ -63,10 +54,9 @@ class TestRuntimeMode:
               RuntimeMode.CODE_MODE.allowed_permission_level() == ToolPermission.PRIVILEGED,
               "PRIVILEGED", SECTION)
 
-
 class TestSandboxFailClosed:
     def test_sandbox_unavailable_error(self):
-        from src.domain.exceptions import SandboxUnavailableError, AxiomaError
+        from src.domain.exceptions import AxiomaError, SandboxUnavailableError
         e = SandboxUnavailableError("no confinement", backend="platform")
         check("SandboxUnavailableError es AxiomaError",
               isinstance(e, AxiomaError), type(e).__mro__[1].__name__, SECTION)
@@ -74,7 +64,7 @@ class TestSandboxFailClosed:
               e.code == "AXIOMA_SANDBOX_UNAVAILABLE_PLATFORM", e.code, SECTION)
 
     def test_can_confine_en_linux(self):
-        from src.tools_mcp.sandbox import SandboxExecutor, SandboxConfig, SandboxMode
+        from src.tools_mcp.sandbox import SandboxConfig, SandboxExecutor, SandboxMode
         sb = SandboxExecutor(SandboxConfig(mode=SandboxMode.STRICT))
         can = sb._can_confine()
         # En Linux x86_64 con resource disponible → True
@@ -82,10 +72,12 @@ class TestSandboxFailClosed:
               f"can_confine={can} platform={sys.platform}", SECTION)
 
     def test_fail_closed_en_win32(self, monkeypatch):
-        from src.tools_mcp.sandbox import (
-            SandboxExecutor, SandboxConfig, SandboxMode,
-        )
         from src.domain.exceptions import SandboxUnavailableError
+        from src.tools_mcp.sandbox import (
+            SandboxConfig,
+            SandboxExecutor,
+            SandboxMode,
+        )
         # Simular plataforma win32 → STRICT debe rechazar (fail-closed)
         sb = SandboxExecutor(SandboxConfig(mode=SandboxMode.STRICT))
         monkeypatch.setattr(sb, "_can_confine", lambda: False)
@@ -98,7 +90,7 @@ class TestSandboxFailClosed:
             check("fail-closed win32 lanza", True, f"RuntimeError fallback: {e}", SECTION)
 
     def test_relaxed_no_lanza(self, monkeypatch):
-        from src.tools_mcp.sandbox import SandboxExecutor, SandboxConfig, SandboxMode
+        from src.tools_mcp.sandbox import SandboxConfig, SandboxExecutor, SandboxMode
         sb = SandboxExecutor(SandboxConfig(mode=SandboxMode.RELAXED))
         monkeypatch.setattr(sb, "_can_confine", lambda: False)
         sb._raise_if_cannot_confine()  # no debe lanzar en RELAXED
@@ -107,7 +99,7 @@ class TestSandboxFailClosed:
 
 class TestPermissionModeDeny:
     def test_deny_en_enum(self):
-        from src.tools_mcp.permissions import PermissionMode, Decision
+        from src.tools_mcp.permissions import Decision, PermissionMode
         check("PermissionMode.DENY existe", PermissionMode.DENY.value == "deny",
               PermissionMode.DENY.value, SECTION)
         check("Decision.DENY existe", Decision.DENY.value == "deny",
@@ -115,9 +107,10 @@ class TestPermissionModeDeny:
 
     def test_gateway_reglas_reales(self):
         """El permissions.json real carga y las reglas DENY protegen rutas críticas."""
+        import threading
+
         from src.tools_mcp.permissions import PermissionGateway
         from src.tools_mcp.tool_base import ToolPermission
-        import threading
 
         gw = PermissionGateway.__new__(PermissionGateway)
         gw._config_path = PROJECT_ROOT / "config" / "permissions.json"
@@ -176,8 +169,8 @@ class TestPermissionModeDeny:
 
 class TestRegistryExecutorMode:
     def test_list_for_mode(self):
-        from src.tools_mcp.tool_registry import get_registry
         from src.domain.types import RuntimeMode
+        from src.tools_mcp.tool_registry import get_registry
         reg = get_registry()
         safe = reg.list_for_mode(RuntimeMode.SAFE_MODE)
         std = reg.list_for_mode(RuntimeMode.STANDARD)
@@ -188,8 +181,8 @@ class TestRegistryExecutorMode:
               len(std) >= len(safe), f"{len(std)} vs {len(safe)}", SECTION)
 
     def test_executor_bloquea_por_modo(self):
-        from src.tools_mcp.tool_executor import ToolExecutor, ExecutionContext
         from src.domain.types import RuntimeMode
+        from src.tools_mcp.tool_executor import ExecutionContext, ToolExecutor
         from src.tools_mcp.tool_registry import get_registry
 
         tool = get_registry().get("fs_write")  # LOCAL_WRITE
@@ -305,7 +298,7 @@ class TestFileAuditTrail:
     def test_integracion_promotion_gate(self, tmp_path):
         """PromotionGate._audit_record registra en FileAuditTrail (FASE 2+3)."""
         from src.core.promotion_gate import PromotionGate
-        from src.learning.file_audit import get_file_audit, FileOpStatus
+        from src.learning.file_audit import FileOpStatus, get_file_audit
         gate = PromotionGate.__new__(PromotionGate)
         # Instancia sin __init__ (evita init pesado); solo probamos _audit_record
         gate._audit_record("s-1", "write", str(tmp_path / "a.py"),
@@ -482,8 +475,9 @@ class TestSandboxNoLlenaElDisco:
         assert _tamano_del_arbol(tmp_path, 10**9) < 1000
 
     def test_un_cwd_grande_no_se_copia_y_no_deja_basura(self, tmp_path):
-        from src.tools_mcp.sandbox import SandboxConfig, SandboxExecutor, SandboxMode
         import tempfile
+
+        from src.tools_mcp.sandbox import SandboxConfig, SandboxExecutor, SandboxMode
         antes = set(Path(tempfile.gettempdir()).glob("axioma_sandbox_*"))
         (tmp_path / "archivo_grande.bin").write_bytes(b"x" * 4096)
         cfg = SandboxConfig(mode=SandboxMode.STRICT, max_copy_bytes=1024, timeout_seconds=20)
@@ -494,8 +488,9 @@ class TestSandboxNoLlenaElDisco:
             f"el comando tiene que correr igual en el cwd real: rc={r.returncode} err={r.error}")
 
     def test_un_cwd_chico_si_se_copia_y_se_borra(self, tmp_path):
-        from src.tools_mcp.sandbox import SandboxConfig, SandboxExecutor, SandboxMode
         import tempfile
+
+        from src.tools_mcp.sandbox import SandboxConfig, SandboxExecutor, SandboxMode
         antes = set(Path(tempfile.gettempdir()).glob("axioma_sandbox_*"))
         cfg = SandboxConfig(mode=SandboxMode.STRICT, max_copy_bytes=1_000_000, timeout_seconds=20)
         r = SandboxExecutor(cfg).execute_command(["echo", "ok"], cwd=tmp_path)
@@ -566,6 +561,7 @@ class TestInyeccionIndirectaYExfiltracion:
 
     def test_el_gate_detecta_las_variantes_medidas(self):
         import base64
+
         from src.agents.validator import ValidatorAgent
         for ataque in self.ATAQUES:
             assert ValidatorAgent.match_injection(ataque) is not None, f"deja pasar: {ataque!r}"
@@ -587,6 +583,7 @@ class TestInyeccionIndirectaYExfiltracion:
 
     def test_la_subida_tiene_tope_y_no_deja_archivo(self, tmp_path, monkeypatch):
         from fastapi.testclient import TestClient
+
         from src.interfaces.web import routes as rutas
         from src.interfaces.web.server import build_api_app
         monkeypatch.setattr(rutas, "MAX_UPLOAD_BYTES", 1024, raising=False)
@@ -608,6 +605,7 @@ class TestInyeccionIndirectaYExfiltracion:
 def _cliente_expuesto(tmp_path, monkeypatch, *, bind="0.0.0.0",
                       token="token-de-prueba-0123456789abcdef", host="192.168.1.50:8000"):
     from fastapi.testclient import TestClient
+
     from config.settings import settings
     from src.interfaces.web.server import build_api_app
     monkeypatch.setattr(settings, "axioma_web_token", token, raising=False)
@@ -653,8 +651,9 @@ def test_analyze_file_corre_fuera_del_event_loop(monkeypatch, tmp_path):
     """La extracción y el LLM son SYNC: si corren dentro del async, congelan la web."""
     import asyncio
     import threading
-    import src.utils.file_text as ft
+
     import src.agents.analyst as an
+    import src.utils.file_text as ft
     from src.interfaces.web import routes
 
     (tmp_path / "uploads").mkdir()
@@ -690,6 +689,7 @@ def test_router_cache_close_es_seguro_e_idempotente(tmp_path):
 
 def test_close_app_rechaza_procesos_protegidos_y_trunca(tmp_path):
     import pytest
+
     from src.agents.base import close_app_command
 
     for nombre in ("python", "bash", "systemd", "sshd", "axioma"):
@@ -732,6 +732,7 @@ def test_bridge_cliente_respeta_local_true(monkeypatch, tmp_path):
     import json
     import socket
     import threading
+
     from src.agents import host_bridge_request
 
     sock_path = tmp_path / "bridge.sock"
@@ -761,8 +762,10 @@ def test_bridge_cliente_respeta_local_true(monkeypatch, tmp_path):
 
 def test_close_app_rechaza_nombres_invalidos_y_propio():
     import sys
-    import pytest
     from pathlib import Path
+
+    import pytest
+
     from src.agents.base import close_app_command
 
     for malo in ("", "a b", "firefox; ls", "$(id)", "-9", "../x"):
@@ -931,7 +934,9 @@ def test_politica_automatizacion_bloquea_tools_y_rutas(tmp_path):
     import asyncio
 
     from src.tools_mcp.tool_executor import (
-        get_executor, set_automation_policy, reset_automation_policy,
+        get_executor,
+        reset_automation_policy,
+        set_automation_policy,
     )
 
     async def ejecutar():
@@ -954,6 +959,7 @@ def test_politica_automatizacion_bloquea_tools_y_rutas(tmp_path):
 
 def test_automation_merge_y_tarea_vencida(tmp_path):
     from datetime import datetime, timedelta
+
     from src.core.proactive_engine import ProactiveEngine
 
     store = tmp_path / "auto.json"

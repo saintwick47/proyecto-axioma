@@ -6,20 +6,23 @@
 # Versión: 1.3.1 (FIX: await get_global_stats coroutine)
 # ═══════════════════════════════════════════════════════════════
 from __future__ import annotations
+
 import asyncio
 import json
+
 try:
     import fcntl
 except ImportError:  # Windows: sin lock POSIX
     fcntl = None
 import logging
-from pathlib import Path
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any
 
 from src.domain.entities import Message, MessageRole
 from src.utils.degradation import log_degraded
+
 try:
     from config.paths import Paths
 except ImportError:  # aislamiento mínimo en tests/imports
@@ -27,7 +30,7 @@ except ImportError:  # aislamiento mínimo en tests/imports
 
 # ✅ CAAC Fase 1: TaskQueue — import seguro (solo para triggers proactivos)
 try:
-    from src.core.task_queue import TaskQueue, TaskPriority
+    from src.core.task_queue import TaskPriority, TaskQueue
     _TASKQUEUE_AVAILABLE = True
 except ImportError:
     TaskQueue = None  # type: ignore[assignment,misc]
@@ -54,25 +57,25 @@ class ProactiveTrigger:
     query: str
     interval_minutes: int
     enabled: bool = True
-    run_at_hours: List[int] = field(default_factory=list)  # [] = cualquier hora
-    last_run: Optional[datetime] = None
+    run_at_hours: list[int] = field(default_factory=list)  # [] = cualquier hora
+    last_run: datetime | None = None
     min_ewma_threshold: float = 0.0   # 0.0 = siempre ejecutar
-    run_at: Optional[datetime] = None  # una sola vez; fecha/hora local
+    run_at: datetime | None = None  # una sola vez; fecha/hora local
     one_shot: bool = False
-    last_status: Optional[str] = None
-    last_result: Optional[str] = None
-    history: List[Dict[str, Any]] = field(default_factory=list)
+    last_status: str | None = None
+    last_result: str | None = None
+    history: list[dict[str, Any]] = field(default_factory=list)
     persisted: bool = False
-    allowed_tools: List[str] = field(default_factory=list)
-    allowed_paths: List[str] = field(default_factory=list)
+    allowed_tools: list[str] = field(default_factory=list)
+    allowed_paths: list[str] = field(default_factory=list)
     requires_approval: bool = False
     approved: bool = False
-    max_runs: Optional[int] = None
+    max_runs: int | None = None
     run_count: int = 0
-    idempotency_key: Optional[str] = None
-    task_type: Optional[str] = None
+    idempotency_key: str | None = None
+    task_type: str | None = None
     max_late_minutes: float = 5.0
-    updated_at: Optional[datetime] = None
+    updated_at: datetime | None = None
 
     def should_fire(self, now: datetime) -> bool:
         if not self.enabled:
@@ -84,23 +87,19 @@ class ProactiveTrigger:
             if (self.last_run is None and self.max_late_minutes is not None
                     and now > self.run_at + timedelta(minutes=self.max_late_minutes)):
                 return False
-            if self.last_run is not None or now < self.run_at:
-                return False
-            return True
-        
+            return self.last_run is None and now >= self.run_at
+
         if self.run_at_hours and now.hour not in self.run_at_hours:
             return False
         if self.last_run is None:
             return True
         elapsed_min = (now - self.last_run).total_seconds() / 60
-        if elapsed_min < self.interval_minutes:
-            return False
-        return True
+        return elapsed_min >= self.interval_minutes
 
 
 # ── Triggers predefinidos ─────────────────────────────────────────────────────
 
-DEFAULT_TRIGGERS: List[ProactiveTrigger] = [
+DEFAULT_TRIGGERS: list[ProactiveTrigger] = [
     ProactiveTrigger(
         name="morning_brief",
         query=(
@@ -142,15 +141,15 @@ class ProactiveEngine:
         voice_active_event=None,   # ✅ CAAC Fase 1: threading.Event compartido con VoicePipeline
         task_queue=None,           # ✅ CAAC Fase 1: TaskQueue opt-in para triggers proactivos
         startup_grace_seconds: float = 120.0,  # ✅ FIX v1.3.0: No disparar en los primeros 2 min
-        automation_path: Optional[Path] = None,
+        automation_path: Path | None = None,
     ):
         self._dispatcher = dispatcher
         self._tts = tts
         self._profile = user_profile
         self._sensor = context_sensor
-        self._triggers: List[ProactiveTrigger] = list(DEFAULT_TRIGGERS)
+        self._triggers: list[ProactiveTrigger] = list(DEFAULT_TRIGGERS)
         self._running = False
-        self._last_fire_time: Optional[datetime] = None  # [B2]: para check_voice_idle
+        self._last_fire_time: datetime | None = None  # [B2]: para check_voice_idle
         # ✅ CAAC Fase 1: voice_active_event — threading.Event read-only
         # set() / clear() lo hace VoicePipeline; ProactiveEngine solo lo lee
         self._voice_active_event = voice_active_event
@@ -158,7 +157,7 @@ class ProactiveEngine:
         self._task_queue = task_queue
         # ✅ FIX v1.3.0: Startup grace period
         self._startup_grace_seconds = startup_grace_seconds
-        self._start_time: Optional[datetime] = None
+        self._start_time: datetime | None = None
         self._automation_path = (Path(automation_path) if automation_path is not None
                                else DEFAULT_AUTOMATION_FILE)
         self._deleted_names: set[str] = set()
@@ -174,7 +173,7 @@ class ProactiveEngine:
         logger.info(f"[ProactiveEngine] Trigger registrado: {trigger.name}")
 
     @staticmethod
-    def _trigger_to_dict(trigger: "ProactiveTrigger") -> Dict[str, Any]:
+    def _trigger_to_dict(trigger: ProactiveTrigger) -> dict[str, Any]:
         return {
             "name": trigger.name, "query": trigger.query,
             "interval_minutes": trigger.interval_minutes,
@@ -240,7 +239,7 @@ class ProactiveEngine:
         try:
             self._automation_path.parent.mkdir(parents=True, exist_ok=True)
             lock_path = self._automation_path.with_suffix(".lock")
-            lock_handle = open(lock_path, "a", encoding="utf-8")
+            lock_handle = open(lock_path, "a", encoding="utf-8")  # noqa: SIM115
             try:
                 if fcntl is not None:
                     fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
@@ -287,17 +286,17 @@ class ProactiveEngine:
             log_degraded(logger, exc, "src/core/proactive_engine.py:_save_automations")
 
     def add_automation(self, name: str, query: str, *, interval_minutes: int = 0,
-                       run_at: Optional[datetime] = None,
-                       run_at_hours: Optional[List[int]] = None,
+                       run_at: datetime | None = None,
+                       run_at_hours: list[int] | None = None,
                        min_ewma_threshold: float = 0.0,
-                       allowed_tools: Optional[List[str]] = None,
-                       allowed_paths: Optional[List[str]] = None,
+                       allowed_tools: list[str] | None = None,
+                       allowed_paths: list[str] | None = None,
                        requires_approval: bool = False,
-                       max_runs: Optional[int] = None,
-                       idempotency_key: Optional[str] = None,
-                       task_type: Optional[str] = None,
+                       max_runs: int | None = None,
+                       idempotency_key: str | None = None,
+                       task_type: str | None = None,
                        max_late_minutes: float = 5.0,
-                       ) -> "ProactiveTrigger":
+                       ) -> ProactiveTrigger:
         """Crea una automatización persistida (una vez o intervalo)."""
         name, query = (name or "").strip(), (query or "").strip()
         if not name or not query:
@@ -328,7 +327,7 @@ class ProactiveEngine:
         logger.info(f"[ProactiveEngine] Automatización creada: {name}")
         return trigger
 
-    def list_automations(self) -> List[Dict[str, Any]]:
+    def list_automations(self) -> list[dict[str, Any]]:
         return [self._trigger_to_dict(t) for t in self._triggers if t.persisted]
 
     def set_automation_enabled(self, name: str, enabled: bool) -> bool:
@@ -349,7 +348,7 @@ class ProactiveEngine:
                 return True
         return False
 
-    def _record_automation_run(self, trigger: "ProactiveTrigger", status: str,
+    def _record_automation_run(self, trigger: ProactiveTrigger, status: str,
                                result: str = "") -> None:
         if not trigger.persisted:
             return
@@ -380,7 +379,7 @@ class ProactiveEngine:
             self.reload_automations()
 
     @staticmethod
-    def _automation_block_reason(trigger: "ProactiveTrigger") -> Optional[str]:
+    def _automation_block_reason(trigger: ProactiveTrigger) -> str | None:
         if trigger.requires_approval and not trigger.approved:
             return "pending_approval"
         if trigger.max_runs is not None and trigger.run_count >= trigger.max_runs:
@@ -561,7 +560,8 @@ class ProactiveEngine:
         logger.info(f"[ProactiveEngine] Firing: {trigger.name}")
         self._last_fire_time = datetime.now()  # [B2]: track for voice idle
         from src.tools_mcp.tool_executor import (
-            set_automation_policy, reset_automation_policy,
+            reset_automation_policy,
+            set_automation_policy,
         )
         _policy_token = set_automation_policy(trigger.allowed_tools, trigger.allowed_paths)
         try:
@@ -648,7 +648,7 @@ class ProactiveEngine:
         elapsed = (datetime.now() - self._last_fire_time).total_seconds()
         return elapsed > idle_seconds
 
-    async def _predict_next_intent(self) -> Optional[str]:
+    async def _predict_next_intent(self) -> str | None:
         """
         [B2] Lee patrones frecuentes del UserProfile y predice el próximo intent.
         Aplica peso temporal: hour_weight = 1.0 + 0.5 si now.hour en run_at_hours del trigger.
@@ -667,7 +667,7 @@ class ProactiveEngine:
                 t.name for t in self._triggers
                 if t.run_at_hours and now.hour in t.run_at_hours
             }
-            best_query: Optional[str] = None
+            best_query: str | None = None
             best_score = -1.0
             for p in patterns:
                 base_weight = float(p.get("weight", 1.0))
@@ -723,7 +723,7 @@ class ProactiveEngine:
 
     # ── Utilidades ────────────────────────────────────────────────────────────
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         return {
             "running": self._running,
             "startup_grace_seconds": self._startup_grace_seconds,

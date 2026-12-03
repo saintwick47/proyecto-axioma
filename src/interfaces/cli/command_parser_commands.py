@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable
 
 from src.utils.degradation import log_degraded
 
@@ -52,7 +52,7 @@ logger = logging.getLogger(__name__)
 
 # ── Imports opcionales de subsistemas (mismos guards que el original) ────────
 try:
-    from src.tools_mcp.permissions import get_gateway, PermissionRule, PermissionMode
+    from src.tools_mcp.permissions import PermissionMode, PermissionRule, get_gateway
     _PERMISSIONS_AVAILABLE = True
 except ImportError:
     _PERMISSIONS_AVAILABLE = False
@@ -77,7 +77,7 @@ class CommandResult:
     output: str                          # Texto a mostrar en consola
     exit_session: bool = False           # True → el loop debe terminar
     save_on_exit: bool = False           # True → guardar sesión al salir
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 # ============================================================================
@@ -90,7 +90,7 @@ class CommandDef:
     name: str                            # Sin slash: "help", "clear", etc.
     description: str
     usage: str                           # Ejemplo: "/help [command]"
-    args: List[str]                      # Nombres de args: ["command?"] — ? = opcional
+    args: list[str]                      # Nombres de args: ["command?"] — ? = opcional
     handler: Callable[..., CommandResult]
 
 
@@ -148,7 +148,7 @@ class CommandParserCommandsMixin:
 
     # ── Handlers de comandos ──────────────────────────────────────────────
 
-    def _cmd_automations(self, args: List[str]) -> CommandResult:
+    def _cmd_automations(self, args: list[str]) -> CommandResult:
         """/automations [list|add|once|pause|resume|approve|reject|delete]."""
         from src.core.proactive_engine import ProactiveEngine
         action = (args[0] if args else "list").lower()
@@ -199,7 +199,7 @@ class CommandParserCommandsMixin:
         except Exception as exc:
             return CommandResult(success=False, output=f"Error: {exc}")
 
-    def _cmd_help(self, args: List[str]) -> CommandResult:
+    def _cmd_help(self, args: list[str]) -> CommandResult:
         """/help [command] — Ayuda general o específica."""
         if args:
             target = args[0].lstrip("/").lower()
@@ -223,7 +223,7 @@ class CommandParserCommandsMixin:
         lines.append("\nUsá /help <command> para más detalle.")
         return CommandResult(success=True, output="\n".join(lines))
 
-    def _cmd_clear(self, args: List[str]) -> CommandResult:
+    def _cmd_clear(self, args: list[str]) -> CommandResult:
         """/clear [scope] — Limpia contexto."""
         scope = args[0].lower() if args else "session"
         valid_scopes = {"session", "memory", "all"}
@@ -255,7 +255,7 @@ class CommandParserCommandsMixin:
         output = "✅ Limpiado: " + ", ".join(cleared) if cleared else "ℹ️ Nada que limpiar."
         return CommandResult(success=True, output=output)
 
-    def _cmd_memory(self, args: List[str]) -> CommandResult:
+    def _cmd_memory(self, args: list[str]) -> CommandResult:
         """/memory [query] [--limit N] — Consulta memoria vectorial."""
         # Parsear --limit
         limit = 5
@@ -304,7 +304,7 @@ class CommandParserCommandsMixin:
         except Exception as e:
             return CommandResult(success=False, output=f"❌ Error consultando memoria: {e}")
 
-    def _cmd_permission(self, args: List[str]) -> CommandResult:
+    def _cmd_permission(self, args: list[str]) -> CommandResult:
         """/permission list | add <pattern> <mode> | remove <pattern>"""
         if not _PERMISSIONS_AVAILABLE:
             return CommandResult(
@@ -373,7 +373,7 @@ class CommandParserCommandsMixin:
             output=f"❌ Acción desconocida: '{action}'. Opciones: list, add, remove",
         )
 
-    def _cmd_sandbox(self, args: List[str]) -> CommandResult:
+    def _cmd_sandbox(self, args: list[str]) -> CommandResult:
         """/sandbox — Estado del sandbox."""
         try:
             from src.tools_mcp.sandbox import SandboxExecutor
@@ -391,7 +391,7 @@ class CommandParserCommandsMixin:
         except Exception as e:
             return CommandResult(success=False, output=f"❌ Error consultando sandbox: {e}")
 
-    def _cmd_metrics(self, args: List[str]) -> CommandResult:
+    def _cmd_metrics(self, args: list[str]) -> CommandResult:
         """/metrics [component] — Métricas del sistema."""
         component = args[0].lower() if args else "all"
         lines = []
@@ -436,7 +436,7 @@ class CommandParserCommandsMixin:
         return CommandResult(success=True, output="\n".join(lines))
 
     # ── /rac — Revisión Axioma Completa ────────────────────────────────────
-    def _cmd_rac(self, args: List[str]) -> CommandResult:
+    def _cmd_rac(self, args: list[str]) -> CommandResult:
         """/rac [completa|parcial] — Revisión Axioma Completa.
         Delega a AnalystAgent.review_system(), el cual internamente maneja
         la configuración de agente específica (validation=False, max_tokens=800).
@@ -478,7 +478,7 @@ class CommandParserCommandsMixin:
             logger.error(f"[CommandParser] Error en /rac: {e}")
             return CommandResult(success=False, output=f"❌ Error ejecutando RAC: {e}")
 
-    def _cmd_rollback(self, args: List[str]) -> CommandResult:
+    def _cmd_rollback(self, args: list[str]) -> CommandResult:
         """/rollback [session_id] — Revierte cambios de sesión."""
         session_id = args[0] if args else self._state.get("session_id")
         if not session_id:
@@ -495,7 +495,7 @@ class CommandParserCommandsMixin:
             metadata={"rolled_back_session": session_id},
         )
 
-    def _cmd_model(self, args: List[str]) -> CommandResult:
+    def _cmd_model(self, args: list[str]) -> CommandResult:
         """/model <name> — Cambia modelo activo."""
         if not args:
             current = self._state.get("model") or "default (settings)"
@@ -530,7 +530,7 @@ class CommandParserCommandsMixin:
             metadata={"model_changed": True, "new_model": model_name},
         )
 
-    def _cmd_history(self, args: List[str]) -> CommandResult:
+    def _cmd_history(self, args: list[str]) -> CommandResult:
         """/history [--limit N] — Historial de la sesión."""
         limit = 10
         if "--limit" in args:
@@ -553,7 +553,7 @@ class CommandParserCommandsMixin:
             lines.append(f"  {i}. [{role}] {content}")
         return CommandResult(success=True, output="\n".join(lines))
 
-    def _cmd_exit(self, args: List[str]) -> CommandResult:
+    def _cmd_exit(self, args: list[str]) -> CommandResult:
         """/exit [--save] — Cierra la sesión."""
         save = "--save" in args
         return CommandResult(
@@ -563,7 +563,7 @@ class CommandParserCommandsMixin:
             save_on_exit=save,
         )
 
-    def _cmd_modo(self, args: list) -> "CommandResult":
+    def _cmd_modo(self, args: list) -> CommandResult:
         """/modo [normal|jarvis|voice_only|silent] — Cambia el modo del asistente."""
         _valid = {"normal", "jarvis", "voice_only", "silent"}
         _labels = {

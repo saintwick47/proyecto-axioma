@@ -12,14 +12,19 @@
 from __future__ import annotations
 
 import asyncio
-from contextvars import ContextVar
 import logging
 import threading
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Optional
 
+# ── Import desde executor_infrastructure (refactorización 50/50) ──
+from .executor_infrastructure import (
+    CircuitBreakerRegistry,
+    ToolMetrics,
+)
 from .tool_base import (
     ToolPermission,
     ToolPermissionError,
@@ -27,12 +32,6 @@ from .tool_base import (
     ToolTimeoutError,
 )
 from .tool_registry import ToolRegistry, get_registry
-
-# ── Import desde executor_infrastructure (refactorización 50/50) ──
-from .executor_infrastructure import (
-    ToolMetrics,
-    CircuitBreakerRegistry,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -61,12 +60,12 @@ except ImportError:  # pragma: no cover — contexto aislado
     _EventTypes = None  # type: ignore[assignment,misc]
 
 
-def _publish_event(event_type: str, data: Dict[str, Any]) -> None:
+def _publish_event(event_type: str, data: dict[str, Any]) -> None:
     """Publica un evento al bus si está disponible. Silencioso si no."""
     try:
         from src.core.event_bus import get_event_bus
         get_event_bus().publish_simple(event_type, data, source="tool_executor")
-    except Exception as e:  # noqa: BLE001 — el bus nunca debe romper al executor
+    except Exception as e:
         logger.debug(f"[Executor] publish event error (non-fatal): {e}")
 
 
@@ -80,7 +79,8 @@ except ImportError:
 
 # ── Import seguro PermissionGateway ─────────────────────────────
 try:
-    from .permissions import get_gateway as _get_permission_gateway, Decision as _Decision
+    from .permissions import Decision as _Decision
+    from .permissions import get_gateway as _get_permission_gateway
     _PERMISSIONS_AVAILABLE = True
 except ImportError:
     _PERMISSIONS_AVAILABLE = False
@@ -94,7 +94,7 @@ def _log_tool_event(
     success: bool = True,
     duration: float = None,
     error: str = None,
-    extra: Dict[str, Any] = None,
+    extra: dict[str, Any] = None,
 ) -> None:
     """Delega al DetailedLogger si está disponible. Silencioso si no."""
     if not _LOGGER_AVAILABLE:
@@ -120,14 +120,14 @@ def _log_tool_event(
 # Una automatización puede imponer allowed_tools/allowed_paths mientras corre.
 # El ContextVar se propaga a las coroutines hijas (dispatcher, tool calls) y se
 # resetea al terminar; no afecta al chat normal.
-_AUTOMATION_ALLOWED_TOOLS: ContextVar[Optional[frozenset[str]]] = ContextVar(
+_AUTOMATION_ALLOWED_TOOLS: ContextVar[frozenset[str] | None] = ContextVar(
     "automation_allowed_tools", default=None)
-_AUTOMATION_ALLOWED_PATHS: ContextVar[Optional[tuple[str, ...]]] = ContextVar(
+_AUTOMATION_ALLOWED_PATHS: ContextVar[tuple[str, ...] | None] = ContextVar(
     "automation_allowed_paths", default=None)
 
 
-def set_automation_policy(allowed_tools: Optional[List[str]],
-                          allowed_paths: Optional[List[str]]) -> object:
+def set_automation_policy(allowed_tools: list[str] | None,
+                          allowed_paths: list[str] | None) -> object:
     """Activa la allowlist temporal; devuelve el token para resetear."""
     tools = frozenset(allowed_tools) if allowed_tools else None
     paths = tuple(allowed_paths) if allowed_paths else None
@@ -142,14 +142,14 @@ def reset_automation_policy(token: object) -> None:
     _AUTOMATION_ALLOWED_TOOLS.reset(token_tools)
 
 
-def _automation_tool_allowed(tool_name: str) -> Optional[str]:
+def _automation_tool_allowed(tool_name: str) -> str | None:
     allowed = _AUTOMATION_ALLOWED_TOOLS.get()
     if allowed is not None and tool_name not in allowed:
         return f"tool '{tool_name}' no permitida por la política de la automatización"
     return None
 
 
-def _automation_path_allowed(*paths: str) -> Optional[str]:
+def _automation_path_allowed(*paths: str) -> str | None:
     allowed = _AUTOMATION_ALLOWED_PATHS.get()
     if allowed is None:
         return None
@@ -197,11 +197,11 @@ class ExecutionContext:
                              Default False.
     """
     session_permission: ToolPermission = ToolPermission.EXECUTE
-    timeout_seconds: Optional[float] = 30.0
+    timeout_seconds: float | None = 30.0
     max_retries: int = 0
     retry_delay: float = 1.0
     caller: str = "unknown"
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     # ✅ CORREGIDO v0.5.0: Campos para PermissionGateway
     resource_path: str = ""
     risk_score: float = 0.2
@@ -209,7 +209,8 @@ class ExecutionContext:
     # ✅ FASE 1 (plan_harness): RuntimeMode de la sesión/llamada.
     # Default STANDARD (toolset completo) — retrocompatible con todos los
     # callers existentes. El paso 2.5 de run() filtra por modo.
-    runtime_mode: Optional["RuntimeMode"] = None  # None → STANDARD
+    runtime_mode: Optional["RuntimeMode"] = None  # noqa: UP045 — contrato auditado
+    # None → STANDARD
 
 
 # ============================================================================
@@ -249,17 +250,17 @@ class ToolExecutor:
           internas/agentes)
     """
 
-    _instance: Optional["ToolExecutor"] = None
+    _instance: ToolExecutor | None = None
     _singleton_lock = threading.Lock()
 
-    def __new__(cls, registry: Optional[ToolRegistry] = None) -> "ToolExecutor":
+    def __new__(cls, registry: ToolRegistry | None = None) -> ToolExecutor:
         with cls._singleton_lock:
             if cls._instance is None:
                 cls._instance = super().__new__(cls)
                 cls._instance._executor_initialized = False
             return cls._instance
 
-    def __init__(self, registry: Optional[ToolRegistry] = None) -> None:
+    def __init__(self, registry: ToolRegistry | None = None) -> None:
         if self._executor_initialized:
             return
         self._registry = registry or get_registry()
@@ -310,7 +311,7 @@ class ToolExecutor:
     async def run(
         self,
         tool_name: str,
-        context: Optional[ExecutionContext] = None,
+        context: ExecutionContext | None = None,
         **kwargs: Any,
     ) -> ToolResult:
         """
@@ -552,7 +553,7 @@ class ToolExecutor:
         tool_permission: ToolPermission,
         ctx: ExecutionContext,
         t0: float,
-    ) -> Optional[ToolResult]:
+    ) -> ToolResult | None:
         """
         ✅ v0.5.0: Evalúa el PermissionGateway para la tool actual.
 
@@ -660,7 +661,7 @@ class ToolExecutor:
     def run_sync(
         self,
         tool_name: str,
-        context: Optional[ExecutionContext] = None,
+        context: ExecutionContext | None = None,
         **kwargs: Any,
     ) -> ToolResult:
         """
@@ -714,7 +715,7 @@ class ToolExecutor:
         Si todos los intentos fallan, retorna el último error.
         """
         max_attempts = max(1, ctx.max_retries + 1)
-        last_result: Optional[ToolResult] = None
+        last_result: ToolResult | None = None
 
         for attempt in range(max_attempts):
             if attempt > 0:
@@ -742,7 +743,7 @@ class ToolExecutor:
     async def _execute_with_timeout(
         self,
         tool: Any,
-        timeout_seconds: Optional[float],
+        timeout_seconds: float | None,
         **kwargs: Any,
     ) -> ToolResult:
         """
@@ -764,7 +765,7 @@ class ToolExecutor:
                 result = await tool.arun(**kwargs)
             return result
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             latency = (time.perf_counter() - t0) * 1000
             err = ToolTimeoutError(tool_name, timeout_seconds)
             logger.warning(f"[Executor] Timeout: {err}")
@@ -792,10 +793,10 @@ class ToolExecutor:
 
     async def run_batch(
         self,
-        calls: List[Dict[str, Any]],
-        context: Optional[ExecutionContext] = None,
+        calls: list[dict[str, Any]],
+        context: ExecutionContext | None = None,
         parallel: bool = False,
-    ) -> List[ToolResult]:
+    ) -> list[ToolResult]:
         """
         Ejecuta múltiples tools.
 
@@ -855,7 +856,7 @@ class ToolExecutor:
 
     def available_for(
         self, session_permission: ToolPermission
-    ) -> List[str]:
+    ) -> list[str]:
         """
         Lista de tools ejecutables con el nivel de permiso dado.
         Permite que los agentes sepan qué pueden hacer en su contexto.
@@ -866,11 +867,11 @@ class ToolExecutor:
             if t["available"]
         ]
 
-    def get_metrics(self) -> Dict[str, Any]:
+    def get_metrics(self) -> dict[str, Any]:
         """Métricas de ejecución por tool."""
         return self._metrics.get_all()
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Resumen completo del executor."""
         stats = {
             "registry": self._registry.get_stats(),
@@ -889,8 +890,8 @@ class ToolExecutor:
         return stats
 
     def get_circuit_breaker_status(
-        self, tool_name: Optional[str] = None
-    ) -> Dict[str, Any]:
+        self, tool_name: str | None = None
+    ) -> dict[str, Any]:
         """
         ✅ v0.6.0: Estado de circuit breakers.
         Si tool_name es None retorna todos. Si se especifica, retorna solo ese.
@@ -900,7 +901,7 @@ class ToolExecutor:
         return self._cb_registry.get_all_statuses()
 
     def reset_circuit_breaker(
-        self, tool_name: Optional[str] = None
+        self, tool_name: str | None = None
     ) -> bool:
         """
         ✅ v0.6.0: Reset manual de circuit breaker(s).
@@ -927,7 +928,7 @@ class ToolExecutor:
 # SINGLETON ACCESSOR
 # ============================================================================
 
-_executor: Optional[ToolExecutor] = None
+_executor: ToolExecutor | None = None
 _executor_lock = threading.Lock()
 
 

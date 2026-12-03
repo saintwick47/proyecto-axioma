@@ -37,15 +37,14 @@ except ImportError:
     _SESSION_CONTEXT_AVAILABLE = False
 import logging
 import time
-from typing import Any, Dict, Optional, Set, Tuple
-
-from src.core.dispatcher_handlers import _log_event
-from src.core.dispatcher_process_guard import calibrate_response_confidence
-from src.utils.degradation import log_degraded
 from datetime import datetime, timezone
+from typing import Any
+
 from config.settings import settings
-from src.core.dispatcher_handlers import _log_router_decision
+from src.core.dispatcher_handlers import _log_event, _log_router_decision
+from src.core.dispatcher_process_guard import calibrate_response_confidence
 from src.domain.entities import Message
+from src.utils.degradation import log_degraded
 
 # ✅ Fase 6 — FeedbackLoop — import seguro (mismo patrón que dispatcher_process.py)
 try:
@@ -57,19 +56,19 @@ logger = logging.getLogger(__name__)
 
 
 # ✅ v0.6.8ss/ISSUE-061: tareas de chat que pasan por el validador factual (movida de `process()`).
-_CHAT_VALIDATION_TASKS: Set[str] = {"general_chat", "technical_support", "tutoring", "brainstorming"}
+_CHAT_VALIDATION_TASKS: set[str] = {"general_chat", "technical_support", "tutoring", "brainstorming"}
 
 class DispatcherProcessStepsMixin:
     """Pasos del pipeline de `process()` (extraídos de DispatcherProcessMixin, pieza 7)."""
 
     async def _preclasificar(
-        self, message: Message, session_ctx: Optional[Any], classify_start: float
-    ) -> Tuple[str, float]:
+        self, message: Message, session_ctx: Any | None, classify_start: float
+    ) -> tuple[str, float]:
         """Pre-clasificación sin LLM cuando el intent es evidente.
 
         Devuelve (task_type, confidence). Extraído de `process()` (pieza 7).
         """
-        from src.core.dispatcher_process import _is_system_command_intent  # noqa: F401 — diferido
+        from src.core.dispatcher_process import _is_system_command_intent
         _forced = (message.metadata or {}).get("forced_task_type")
         if _forced:
             try:
@@ -82,8 +81,10 @@ class DispatcherProcessStepsMixin:
         _pre_reason = None
         try:
             from src.core.dispatcher_handlers import (
-                _is_fs_tool_intent as _fsi,
                 _is_folder_analysis_query as _fai,
+            )
+            from src.core.dispatcher_handlers import (
+                _is_fs_tool_intent as _fsi,
             )
             _qtext = message.content or ""
             if _fsi is not None and _fsi(_qtext):
@@ -148,7 +149,7 @@ class DispatcherProcessStepsMixin:
         multilínea con intención de análisis. `_is_analysis_intent` se importa DIFERIDO (vive en
         `dispatcher_process.py`) para no crear el ciclo.
         """
-        from src.core.dispatcher_process import _is_analysis_intent  # noqa: F401 — diferido
+        from src.core.dispatcher_process import _is_analysis_intent
 
         if task_type in self.CODE_TASKS:
             from src.core.dispatcher_handlers import _detect_code_content
@@ -241,15 +242,16 @@ class DispatcherProcessStepsMixin:
         return task_type
 
     def _aplicar_override_sistema(
-        self, message: Message, task_type: str, session_id: Optional[str]
+        self, message: Message, task_type: str, session_id: str | None
     ) -> str:
         """Comando de sistema o veredicto con propuesta pendiente → `system_control`.
 
         No pisa lo que ya es de `SYSTEM_TASKS`. El veredicto depende de `session_id` (propuesta de
         PromotionGate pendiente), por eso va en un `elif` y no en el guard anterior.
         """
-        from src.core.dispatcher_process import (  # noqa: F401 — diferido, evita el ciclo
-            _is_system_command_intent, _is_verdict_intent,
+        from src.core.dispatcher_process import (
+            _is_system_command_intent,
+            _is_verdict_intent,
         )
 
         # ✅ v1.6.0: Routing override — comandos de SystemAgent sin patrón
@@ -294,7 +296,7 @@ class DispatcherProcessStepsMixin:
         return task_type
 
     def _aplicar_guards_de_tipo(
-        self, message: Message, task_type: str, session_id: Optional[str]
+        self, message: Message, task_type: str, session_id: str | None
     ) -> str:
         """Los routing overrides por tipo de tarea, en orden (extraídos de `process()`, pieza 7).
 
@@ -307,16 +309,16 @@ class DispatcherProcessStepsMixin:
 
     def _construir_contexto_interno(
         self, message: Message, context: Any
-    ) -> Tuple[Dict[str, Any], Any]:
+    ) -> tuple[dict[str, Any], Any]:
         """Contexto interno enriquecido para el handler (extraído de `process()`, pieza 7).
 
         Suma el perfil del usuario, la pista ambiental del sensor y el contexto de knowledge graph,
         y arma `enriched_context`. Devuelve `(_internal_context, enriched_context)`.
         `_get_sensor` viene de `dispatcher_process.py` (try/except de módulo) ⇒ DIFERIDO.
         """
-        from src.core.dispatcher_process import _get_sensor  # noqa: F401 — diferido, evita el ciclo
+        from src.core.dispatcher_process import _get_sensor
 
-        _internal_context: Dict[str, Any] = {"user_context": context}
+        _internal_context: dict[str, Any] = {"user_context": context}
 
         # Semana 1 A1: KG enrichment
         if hasattr(self, '_user_profile') and self._user_profile:
@@ -370,7 +372,7 @@ class DispatcherProcessStepsMixin:
         self,
         response: Any,
         *,
-        validator_score: Optional[float],
+        validator_score: float | None,
         validation_failed: bool,
         task_type: str,
         message: Message,
@@ -535,9 +537,9 @@ class DispatcherProcessStepsMixin:
         message: Message,
         response: Any,
         task_type: str,
-        session_id: Optional[str],
+        session_id: str | None,
         *,
-        validator_score: Optional[float],
+        validator_score: float | None,
         validation_failed: bool,
     ) -> None:
         """Registra la señal implícita ROUTED del FeedbackLoop (pieza 7, bloque 6).
@@ -672,7 +674,7 @@ class DispatcherProcessStepsMixin:
         )
 
     # ── Bloque 8 de process(): contexto de sesión ─────────────────────────────
-    def _contexto_de_sesion(self, context: Any, session_id: Optional[str]) -> Tuple[Any, Any]:
+    def _contexto_de_sesion(self, context: Any, session_id: str | None) -> tuple[Any, Any]:
         """Arma el SessionContext de la sesión (bloque 8 de `process()`).
 
         Devuelve `(_session_ctx, context)` porque el bloque además **consume** `context`
@@ -691,8 +693,8 @@ class DispatcherProcessStepsMixin:
 
     # ── Bloque 9 de process(): el dispatch ────────────────────────────────────
     async def _despachar(
-        self, message: Any, task_type: str, session_id: Optional[str], enriched_context: Any
-    ) -> Tuple[Any, str]:
+        self, message: Any, task_type: str, session_id: str | None, enriched_context: Any
+    ) -> tuple[Any, str]:
         """Ejecuta el handler del tipo de tarea y devuelve `(response, handler)` (bloque 9).
 
         Es el corazón de `process()`: se extrajo sin tocar el orden de llama al handler ni

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-
 # ════════════════════════════════════════════════════════════════# CONTENIDO FUSIONADO (ver ISSUE-057): este archivo absorbió otros por tema# ════════════════════════════════════════════════════════════════
 
 
@@ -51,9 +50,11 @@ class TestNewsTopic:
     def test_fetch_news_no_lanza_si_no_hay_articulos(self, monkeypatch):
         """Sin artículos debe DEGRADAR (dict), no lanzar ValueError."""
         import asyncio
+
         import httpx
-        from src.handlers.data_fetchers import DataFetchers
+
         from config.settings import settings
+        from src.handlers.data_fetchers import DataFetchers
 
         monkeypatch.setattr(settings, "news_api_key", "fake", raising=False)
 
@@ -226,6 +227,7 @@ def _parchear(monkeypatch, f):
 
 def test_fetch_finance_combina_dolar_y_riesgo(monkeypatch):
     import asyncio
+
     from src.handlers.data_fetchers import DataFetchers
 
     f = DataFetchers()
@@ -236,6 +238,7 @@ def test_fetch_finance_combina_dolar_y_riesgo(monkeypatch):
 
 def test_fetch_finance_solo_riesgo_no_trae_dolar(monkeypatch):
     import asyncio
+
     from src.handlers.data_fetchers import DataFetchers
 
     f = DataFetchers()
@@ -346,6 +349,7 @@ def test_fuente_intradiaria_de_riesgo_pais_extrae_current_value():
 
 def test_fetch_finance_reconoce_dolarblue_pegado(monkeypatch):
     import asyncio
+
     from src.handlers.data_fetchers import DataFetchers
 
     f = DataFetchers()

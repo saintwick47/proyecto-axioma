@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import logging
 import shlex
+
 # `dataclass`/`field`/`Callable`/`Tuple` eran atributos de este módulo antes del
 # split; se conservan para no cambiar el namespace (los tipos viven en el hermano).
 from dataclasses import dataclass, field  # noqa: F401 — namespace histórico
@@ -68,7 +69,7 @@ except ImportError:
     _RUNTIME_MODE_AVAILABLE = False
 
 try:
-    from src.learning.session_event_log import get_session_event_log, SessionEventType
+    from src.learning.session_event_log import SessionEventType, get_session_event_log
     _SESSION_EVENTS_AVAILABLE = True
 except ImportError:
     _SESSION_EVENTS_AVAILABLE = False
@@ -80,16 +81,16 @@ except ImportError:
     _FILE_AUDIT_AVAILABLE = False
 
 # ── Re-exports de la mitad movida (API pública intacta) ─────────────────────
-from .command_parser_commands import (  # noqa: E402, F401 — re-export de compatibilidad
-    CommandResult,
+from .command_parser_commands import (  # noqa: F401,E402 — re-export de compatibilidad
+    _EXECUTOR_AVAILABLE,
+    _PERMISSIONS_AVAILABLE,
     CommandDef,
     CommandParserCommandsMixin,
-    _PERMISSIONS_AVAILABLE,
-    get_gateway,
-    PermissionRule,
+    CommandResult,
     PermissionMode,
-    _EXECUTOR_AVAILABLE,
+    PermissionRule,
     get_executor,
+    get_gateway,
     log_degraded,
 )
 
@@ -118,8 +119,8 @@ class CommandParser(CommandParserCommandsMixin):
 
     def __init__(
         self,
-        console: Optional[Any] = None,   # CLIConsole — sin import circular. Seguro para UI.
-        session_state: Optional[Dict[str, Any]] = None,
+        console: Any | None = None,   # CLIConsole — sin import circular. Seguro para UI.
+        session_state: dict[str, Any] | None = None,
     ) -> None:
         """
         Args:
@@ -128,12 +129,12 @@ class CommandParser(CommandParserCommandsMixin):
                            Claves usadas: "model", "history", "session_id".
         """
         self._console = console
-        self._state: Dict[str, Any] = session_state or {
+        self._state: dict[str, Any] = session_state or {
             "model": None,
             "history": [],
             "session_id": None,
         }
-        self._commands: Dict[str, CommandDef] = {}
+        self._commands: dict[str, CommandDef] = {}
         self._register_commands()
 
     # ── Registro de comandos ──────────────────────────────────────────────────
@@ -278,7 +279,7 @@ class CommandParser(CommandParserCommandsMixin):
 
     # ── Entrada principal ─────────────────────────────────────────────────────
 
-    def handle(self, raw: str) -> Optional[CommandResult]:
+    def handle(self, raw: str) -> CommandResult | None:
         """
         Parsea y ejecuta un slash command.
 
@@ -333,7 +334,7 @@ class CommandParser(CommandParserCommandsMixin):
         return raw.strip().startswith("/")
 
     # ── FASE 1+2 (plan_harness): /mode, /session, /audit ────────────────────
-    def _cmd_mode(self, args: List[str]) -> CommandResult:
+    def _cmd_mode(self, args: list[str]) -> CommandResult:
         """/mode [standard|minimal|safe_mode|code_mode] — RuntimeMode de la sesión."""
         if not _RUNTIME_MODE_AVAILABLE:
             return CommandResult(success=False, output="❌ RuntimeMode no disponible.")
@@ -404,7 +405,7 @@ class CommandParser(CommandParserCommandsMixin):
             ),
         )
 
-    def _cmd_session(self, args: List[str]) -> CommandResult:
+    def _cmd_session(self, args: list[str]) -> CommandResult:
         """/session events [session_id] | /session fork <nuevo_id> — log de sesión."""
         if not _SESSION_EVENTS_AVAILABLE:
             return CommandResult(success=False, output="❌ SessionEventLog no disponible.")
@@ -462,7 +463,7 @@ class CommandParser(CommandParserCommandsMixin):
         except Exception as e:
             return CommandResult(success=False, output=f"❌ Error en /session: {e}")
 
-    def _cmd_audit(self, args: List[str]) -> CommandResult:
+    def _cmd_audit(self, args: list[str]) -> CommandResult:
         """/audit [session_id] — operaciones de archivo auditadas."""
         if not _FILE_AUDIT_AVAILABLE:
             return CommandResult(success=False, output="❌ FileAuditTrail no disponible.")
@@ -490,7 +491,7 @@ class CommandParser(CommandParserCommandsMixin):
             return CommandResult(success=False, output=f"❌ Error en /audit: {e}")
 
     # ── FASE 4 (plan_harness): /guard ───────────────────────────────────────
-    def _cmd_guard(self, args: List[str]) -> CommandResult:
+    def _cmd_guard(self, args: list[str]) -> CommandResult:
         """/guard [memory|coordinator|all] — estado de memoria y coordinación."""
         component = args[0].lower() if args else "all"
         lines = []
@@ -540,7 +541,7 @@ class CommandParser(CommandParserCommandsMixin):
             )
         return CommandResult(success=True, output="\n".join(lines))
 
-    def _cmd_traces(self, args: List[str]) -> CommandResult:
+    def _cmd_traces(self, args: list[str]) -> CommandResult:
         """/traces [N|task <type>|handler <name>|stats] — traces del dispatcher.
 
         PLAN v2.0 (Fase 2): observabilidad — delega 100% al TraceStore
@@ -610,7 +611,7 @@ class CommandParser(CommandParserCommandsMixin):
                 output=f"❌ Error al consultar traces: {e}",
             )
 
-    def _format_traces(self, traces: List[Dict[str, Any]], label: str) -> CommandResult:
+    def _format_traces(self, traces: list[dict[str, Any]], label: str) -> CommandResult:
         """Formatea una lista de trazas para consola."""
         if not traces:
             return CommandResult(
@@ -630,14 +631,14 @@ class CommandParser(CommandParserCommandsMixin):
 
     # ── Utilidades ────────────────────────────────────────────────────────────
 
-    def _suggest_similar(self, name: str) -> Optional[str]:
+    def _suggest_similar(self, name: str) -> str | None:
         """Sugiere el comando más similar por prefijo."""
         for cmd_name in self._commands:
             if cmd_name.startswith(name[:3]) or name.startswith(cmd_name[:3]):
                 return cmd_name
         return None
 
-    def get_command_names(self) -> List[str]:
+    def get_command_names(self) -> list[str]:
         """Retorna lista de nombres de comandos disponibles."""
         return list(self._commands.keys())
 

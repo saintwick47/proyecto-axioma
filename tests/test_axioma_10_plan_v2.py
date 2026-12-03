@@ -1,35 +1,25 @@
 from __future__ import annotations
 import asyncio
 import sys
-from unittest.mock import patch
 from pathlib import Path
+from unittest.mock import patch
 try:
-    from .axioma_report import section, check
+    from .axioma_report import check, section
 except ImportError:  # pragma: no cover
-    from axioma_report import section, check
-
-
+    from axioma_report import check, section
 # ════════════════════════════════════════════════════════════════# CONTENIDO FUSIONADO (ver ISSUE-057): este archivo absorbió otros por tema# ════════════════════════════════════════════════════════════════
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SECTION = "10. PLAN v2.0 — integridad de contenido, anti-injection, /traces, evals, repo-map"
 sys.path.insert(0, str(PROJECT_ROOT))
-
-
 def _src(rel: str) -> str:
     return (PROJECT_ROOT / rel).read_text(encoding="utf-8", errors="ignore")
-
-
 def _src_family(*rels: str) -> str:
     """✅ v0.6.9v: concatena el módulo con sus hermanos de refactor 50/50.
-
     Queda como utilidad para los checks que aún inspeccionan varios módulos.
     """
     return "\n".join(_src(r) for r in rels if (PROJECT_ROOT / r).exists())
-
-
 class _ResearcherStub:
     """Doble mínimo para llamar a los métodos PUROS de ResearcherAgent.
-
     ✅ v0.6.9v: permite verificar comportamiento real (la salida del prompt)
     sin levantar el agente completo (que inicializa LLM/memoria).
     """
@@ -66,6 +56,7 @@ class TestFase6Grounding:
         test aunque el contrato siguiera intacto (ISSUE-020).
         """
         import typing
+
         from src.agents.researcher_sources import ResearcherSources
 
         section(SECTION)
@@ -85,6 +76,7 @@ class TestFase6Grounding:
     def test_researcher_delimitador_y_citas(self):
         """Se llama de verdad a los métodos puros del ResearcherAgent."""
         import inspect
+
         from src.agents.researcher import ResearcherAgent
         from src.domain.entities import Message
 
@@ -140,6 +132,7 @@ class TestFase6Grounding:
         test robusto a que el método se mueva de módulo en un refactor 50/50.
         """
         import inspect
+
         from src.agents.searcher import SearcherAgent
 
         section(SECTION)
@@ -162,6 +155,7 @@ class TestFase6Grounding:
     def test_dispatcher_handlers_wraps_tool_output(self):
         """El wrapper de tool output se verifica en la CLASE resuelta por import."""
         import inspect
+
         from src.core.dispatcher_handlers_extra import DispatcherHandlersExtraMixin
 
         section(SECTION)
@@ -258,6 +252,7 @@ class TestFase2Traces:
     def test_web_endpoint_traces(self):
         """✅ v0.6.9v: se resuelve la RUTA real y se LLAMA al endpoint."""
         import inspect
+
         from src.interfaces.web import routes_extended as RE
 
         section(SECTION)
@@ -282,10 +277,11 @@ class TestFase5Evals:
     def test_judge_parse_output_fix(self):
         """✅ v0.6.9v: se LLAMA a _parse_output con basura (comportamiento real)."""
         import inspect
-        from src.llm.judge import _parse_output, JudgeMode, LLMJudge
+
+        from src.llm.judge import JudgeMode, LLMJudge, _parse_output
 
         section(SECTION)
-        score, verdict, critique = _parse_output(
+        score, verdict, _ = _parse_output(
             "texto sin el formato esperado", JudgeMode.BINARY)
         check("_parse_output() no lanza ante salida inválida",
               isinstance(score, float), f"score={score}", SECTION)
@@ -340,8 +336,9 @@ class TestFase4RepoMap:
         real: con `repo_map_enabled` el contexto devuelve referencias del repo.
         """
         import inspect
-        from config.settings import settings
+
         import src.agents.coder as coder_mod
+        from config.settings import settings
 
         section(SECTION)
         check("_get_repo_index() existe (singleton de módulo)",
@@ -369,8 +366,8 @@ class TestFase4RepoMap:
 
     def test_build_repo_context(self):
         section(SECTION)
-        from config.settings import settings
         import src.agents.coder as coder_mod
+        from config.settings import settings
 
         old = settings.repo_map_enabled
         try:
@@ -426,9 +423,10 @@ class TestFileTextExtractor:
 
     def test_texto_plano_y_limite(self):
         section(SECTION)
-        from src.utils.file_text import extract_file_text
         import tempfile
         from pathlib import Path
+
+        from src.utils.file_text import extract_file_text
 
         tmp = Path(tempfile.mkdtemp()) / "t.txt"
         tmp.write_text("linea uno\nlinea dos")
@@ -444,6 +442,7 @@ class TestFileTextExtractor:
         """✅ v0.6.9v: COMPORTAMIENTO — el límite y el parser se verifican
         ejecutándolos, no grepeando los archivos."""
         import inspect
+
         from src.interfaces.components import chat as chat_mod
         from src.utils.file_text import extract_file_text
 
@@ -464,10 +463,9 @@ class TestFileTextExtractor:
                   f"{len(out)} chars", SECTION)
         finally:
             f.unlink(missing_ok=True)
-            try:
+            import contextlib
+            with contextlib.suppress(OSError):
                 tmpdir.rmdir()
-            except OSError:
-                pass
 
         from src.interfaces.web import routes as routes_mod
         routes_src = inspect.getsource(routes_mod)
@@ -477,7 +475,7 @@ class TestFileTextExtractor:
 
 
 # ── Fusionado desde test_axioma_10_ux_fuentes_calculadora.py ──
-import types
+import types  # noqa: E402
 
 
 class TestCalculatorTool:
@@ -714,6 +712,7 @@ class TestChatGroundingFactual:
     def _correr(query: str, captura=None, salida=None):
         """Ejecuta `_handle_chat` con executor y LLM falsos (sin red ni Ollama)."""
         from unittest.mock import patch
+
         from src.core.dispatcher_handlers_extra import DispatcherHandlersExtraMixin
         from src.domain.entities import Message
 
@@ -966,6 +965,7 @@ class TestMarcadoInternoNoLlegaAlUsuario:
     def test_el_prompt_prohibe_copiarlas(self):
         """Sin la instrucción, el modelo vuelve a copiar las etiquetas."""
         import inspect
+
         from src.agents.searcher import SearcherAgent
         src = inspect.getsource(SearcherAgent._build_search_prompt)
         check("el prompt prohíbe repetir las etiquetas",
