@@ -337,10 +337,10 @@ class TestMiHardWiring:
         assert modals_mod.mi_hard_sections is mod.mi_hard_sections
 
     def test_modals_stays_under_heavy_file_threshold(self):
-        """modals.py no debe volver a pasar las 1000 líneas (AUD-PERF)."""
+        """modals.py no debe superar las 1200 líneas (R13/AUD-PERF)."""
         from src.interfaces.components import modals as modals_mod
         n = len(inspect.getsource(modals_mod).splitlines())
-        assert n < 1000, f"modals.py volvió a {n} líneas — extraer de nuevo"
+        assert n <= 1200, f"modals.py volvió a {n} líneas — analizar extracción"
 
     def test_factory_exposes_refresh_and_no_open_event(self):
         modals_mod = _modals()

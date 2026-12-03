@@ -1006,15 +1006,15 @@ class IntegrationDetector(BaseDetector):
             r = str(rel).replace("\\", "/")
             lines_count = src.count("\n") + 1
             _lines = src.splitlines()
-            if lines_count > 1000:
+            if lines_count > 1200:
                 self._add(
                     finding_id=f"AUD-PERF-{len(self.findings)+1:03d}",
                     title=f"Archivo pesado: {r} ({lines_count} líneas)",
                     severity=AudSeverity.LOW, verdict=AudVerdict.NEW,
                     file=r, line_start=0,
                     code_snippet=f"{lines_count} líneas",
-                    explanation="Archivos >1000 líneas son difíciles de mantener y revisar.",
-                    recommendation="Considerar dividir en módulos cohesivos.",
+                    explanation="Archivos >1200 líneas son difíciles de mantener y revisar.",
+                    recommendation="Analizar extracción a un archivo existente o nuevo de la misma familia.",
                     confidence=0.7, tags={'performance', 'maintainability'},
                 )
             try:

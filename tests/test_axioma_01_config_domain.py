@@ -644,8 +644,8 @@ task_mappings:
 # ═══════════════════════════════════════════════════════════════
 # POLÍTICA DE TAMAÑO DE LOS TESTS (ISSUE-057 / R13)
 # ═══════════════════════════════════════════════════════════════
-    # Los archivos de test se FUSIONAN por tema y ninguno supera las 1000 líneas: si crece, hay que
-    # fusionarlo (o dividir por tema) antes de seguir agregando.
+    # Los archivos se fusionan por tema; tope ideal 1000 y tolerancia hasta 1200. Al superar
+    # 1200, analizar extracción a un archivo existente o nuevo de la misma familia.
 class TestTamanoDeArchivosDeTest:
     LIMITE = 1000
 
@@ -655,14 +655,14 @@ class TestTamanoDeArchivosDeTest:
             n = len(path.read_text(encoding="utf-8").splitlines())
             if n > self.LIMITE:
                 excedidos[path.name] = n
-        check(f"ningún test_axioma_* supera {self.LIMITE} líneas", not excedidos,
+        check(f"ningún test_axioma_* supera {self.LIMITE} líneas (tolerancia 1000-1200)", not excedidos,
               str(excedidos) if excedidos else
               f"{len(list((PROJECT_ROOT / 'tests').glob('test_axioma_*.py')))} archivos OK",
               SECTION)
         assert not excedidos, (
             f"archivos por encima de {self.LIMITE} líneas: {excedidos}. "
-            "Fusionar por tema (R13, ver docs/AGENT_GUIDE.md) en vez de agregar "
-            "archivos nuevos."
+            "Extraer a un archivo existente o nuevo de la misma familia (R13) antes de "
+            "seguir agregando."
         )
 
     def test_la_suite_no_multiplica_archivos(self):
