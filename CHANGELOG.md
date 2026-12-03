@@ -5,27 +5,6 @@ Todos los cambios notables en este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.8.0] — 2026-12-03
-
-### Automatizaciones nativas y autonomía controlada
-
-- `ProactiveEngine` persiste automatizaciones de una vez/intervalo, con pausa, aprobación,
-  `max_runs`, historial y política de tools/rutas.
-- Escritura concurrente con lock `flock` + merge; tareas vencidas se marcan `missed`.
-- `task_type` forzado para que una automatización de clima no caiga en chat general.
-- CLI `/automations` con flags `--task-type`, `--tools`, `--paths`, `--approval`, `--max-runs`,
-  `--late`.
-- Enforcement de `allowed_tools`/`allowed_paths` en `ToolExecutor` mediante `ContextVar`.
-- F2LLM queda en shadow; keywords siguen como red de seguridad.
-
-### Correcciones de ruteo y alucinaciones
-
-- Fase 3: URLs extraídas antes del recorte.
-- `capital` ya no se confunde con `api`; `crea un detector` ya no crea una carpeta.
-- `web_search` vacía no habilita respuestas factuales inventadas.
-- Conversión de dólares a pesos y `dolarblue` concatenado.
-- Respuestas factuales sin fuente no se persisten como verdad.
-
 ## [Sin publicar]
 
 
@@ -167,6 +146,26 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   una copia de los datos reales: 818 filas conservadas, ~35 s). LanceDB OSS no tiene `rename_table`.
 
 ## [0.7.9]
+
+### Automatizaciones nativas y autonomía controlada
+
+- `ProactiveEngine` persiste automatizaciones de una vez/intervalo, con pausa, aprobación,
+  `max_runs`, historial y política de tools/rutas.
+- Escritura concurrente con lock `flock` + merge; tareas vencidas se marcan `missed`.
+- `task_type` forzado para que una automatización de clima no caiga en chat general.
+- CLI `/automations` con flags `--task-type`, `--tools`, `--paths`, `--approval`, `--max-runs`,
+  `--late`.
+- Enforcement de `allowed_tools`/`allowed_paths` en `ToolExecutor` mediante `ContextVar`.
+- F2LLM queda en shadow; keywords siguen como red de seguridad.
+
+### Correcciones de ruteo y alucinaciones
+
+- Fase 3: URLs extraídas antes del recorte.
+- `capital` ya no se confunde con `api`; `crea un detector` ya no crea una carpeta.
+- `web_search` vacía no habilita respuestas factuales inventadas.
+- Conversión de dólares a pesos y `dolarblue` concatenado.
+- Respuestas factuales sin fuente no se persisten como verdad.
+
 
 ### Arranque en Windows: sin proxy, con más tiempo y con los logs del contenedor (2026-11-05)
 

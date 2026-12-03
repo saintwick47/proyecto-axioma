@@ -7,7 +7,7 @@
 
 **AXIOMA** es un ecosistema de agentes de IA modulares y resilientes, orquestado localmente sobre **Ollama** (filosofía *Local-First*): enrutamiento inteligente de intenciones, memoria persistente multicapa, pipeline de voz/visión, ejecución segura de código (Sandbox + MCP) y gestión estricta de VRAM.
 
-## 🆕 Novedades 0.8.0 (2026-12-03)
+## 🆕 Novedades 0.7.9 (2026-12-03)
 
 - **Automatizaciones nativas**: tareas de una vez o intervalo, persistidas, con aprobación,
   `max_runs`, historial, `task_type` forzado y allowlist real de tools/rutas.
@@ -31,11 +31,11 @@
 
 ---
 
-> ✅ **Sobre la versión:** hay **una sola fuente**: `src/__init__.py` declara `__version__ = "0.8.0"` (último tag `v0.8.0`). La leen `/v1/health`, `/v1/status`, `FastAPI(version=...)` y el banner de `main.py`; no se repite en otro archivo.
+> ✅ **Sobre la versión:** hay **una sola fuente**: `src/__init__.py` declara `__version__ = "0.7.9"` (último tag `v0.7.9`). La leen `/v1/health`, `/v1/status`, `FastAPI(version=...)` y el banner de `main.py`; no se repite en otro archivo.
 
 | Estado | Git | Licencia | Arquitectura | LLM Core | Commits |
 | :---: | :---: | :---: | :---: | :---: | :---: |
-| 🟢 En desarrollo activo | `main` · último tag `v0.8.0` | MIT | Linux · **Windows** (Docker Desktop) · macOS · Python 3.14 (contenedor y desarrollo) | Ollama (local) | — |
+| 🟢 En desarrollo activo | `main` · último tag `v0.7.9` | MIT | Linux · **Windows** (Docker Desktop) · macOS · Python 3.14 (contenedor y desarrollo) | Ollama (local) | — |
 
 > **Docker:** probado con **Engine 29.10.1** y **Compose 5.8.0** (2026-11-26). Actualizado el 26/11/2026
 > con los parches de seguridad de Engine 29.10.1; Compose 5.8.0 es la última.
