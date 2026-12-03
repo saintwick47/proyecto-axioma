@@ -342,3 +342,21 @@ def test_fuente_intradiaria_de_riesgo_pais_extrae_current_value():
     assert fuente.pais == "argentina"
     html = '...,"currentValue":1108,"diff":7.4,...'
     assert _extraer(html, fuente.patron) == "1108"
+
+
+def test_fetch_finance_reconoce_dolarblue_pegado(monkeypatch):
+    import asyncio
+    from src.handlers.data_fetchers import DataFetchers
+
+    f = DataFetchers()
+
+    async def dolar(_query=""):
+        return {"content": "DOLAR", "confidence": 0.9, "sources": []}
+
+    async def riesgo(_query=""):
+        return {"content": "RIESGO", "confidence": 0.9, "sources": []}
+
+    monkeypatch.setattr(f, "_fetch_dolar_arg", dolar)
+    monkeypatch.setattr(f, "_fetch_riesgo_pais", riesgo)
+    r = asyncio.run(f.fetch_finance("dame el dolarblue de hoy y el riesgo pais actualizado"))
+    assert "DOLAR" in r["content"] and "RIESGO" in r["content"]

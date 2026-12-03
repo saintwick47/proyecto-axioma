@@ -259,6 +259,13 @@ class CommandParser(CommandParserCommandsMixin):
             ),
             # ✅ PLAN v2.0 (Fase 2): /traces — observabilidad de dispatcher
             CommandDef(
+                name="automations",
+                description="Lista, crea, pausa o aprueba automatizaciones locales",
+                usage="/automations list | add <nombre> <minutos> <texto> [--task-type T] [--tools a,b] [--paths /a,/b] [--approval] [--max-runs N] | once <nombre> <ISO> <texto> [flags] | pause|resume|approve|reject|delete <nombre>",
+                args=["action", "name?", "value?", "text?"],
+                handler=self._cmd_automations,
+            ),
+            CommandDef(
                 name="traces",
                 description="Traces del dispatcher: /traces [N] | task <type> | handler <name> | stats",
                 usage="/traces [N|task <type>|handler <name>|stats]",

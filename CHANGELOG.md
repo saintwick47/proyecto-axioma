@@ -5,7 +5,29 @@ Todos los cambios notables en este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-1.0.0/),
 y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] — 2026-12-03
+
+### Automatizaciones nativas y autonomía controlada
+
+- `ProactiveEngine` persiste automatizaciones de una vez/intervalo, con pausa, aprobación,
+  `max_runs`, historial y política de tools/rutas.
+- Escritura concurrente con lock `flock` + merge; tareas vencidas se marcan `missed`.
+- `task_type` forzado para que una automatización de clima no caiga en chat general.
+- CLI `/automations` con flags `--task-type`, `--tools`, `--paths`, `--approval`, `--max-runs`,
+  `--late`.
+- Enforcement de `allowed_tools`/`allowed_paths` en `ToolExecutor` mediante `ContextVar`.
+- F2LLM queda en shadow; keywords siguen como red de seguridad.
+
+### Correcciones de ruteo y alucinaciones
+
+- Fase 3: URLs extraídas antes del recorte.
+- `capital` ya no se confunde con `api`; `crea un detector` ya no crea una carpeta.
+- `web_search` vacía no habilita respuestas factuales inventadas.
+- Conversión de dólares a pesos y `dolarblue` concatenado.
+- Respuestas factuales sin fuente no se persisten como verdad.
+
 ## [Sin publicar]
+
 
 ### Caché versionada, ruteo por país/tema y E2E de código (2026-11-25)
 
@@ -3527,3 +3549,38 @@ Orden ejecutado según feedback: 0 (fix bug) → B mínimo (write-path) → 1
 - Parser del canary acepta margen/score/agreement del log nuevo; `selftest` OK.
 - Validador documental reconoce clases y métodos en encabezados/tablas Markdown: cobertura
   56,9% → 66,6%.
+
+### Revisión de interacciones nuevas (2026-12-02)
+
+- “dame el dolarblue y el riesgo país” devolvía solo riesgo país: el regex de dólar no reconocía
+  `dolarblue` pegado. Corregido; ahora devuelve ambas secciones.
+- “manzanas/lechones/unicornios” y “qué es una eucaristía” rutean a general_chat y no muestran
+  errores nuevos; el log no registra excepciones.
+
+### Automatizaciones nativas (2026-12-03)
+
+- `ProactiveEngine` persiste automatizaciones de una vez/intervalo en `data/automations.json`
+  (0600), con pausa, borrado e historial de últimas 20 ejecuciones.
+- Sin nuevas dependencias; sin cron todavía.
+
+### Política de automatizaciones (2026-12-03)
+
+- `ProactiveTrigger` incorpora `allowed_tools`, `allowed_paths`, `requires_approval`, `max_runs`,
+  `run_count` e `idempotency_key`.
+- El loop bloquea con `pending_approval` hasta `approve_automation()` y con `max_runs` al llegar al
+  límite; una sola ejecución se desactiva.
+- `allowed_tools`/`allowed_paths` quedan persistidos como metadata para conectar PermissionGateway.
+
+### CLI de automatizaciones (2026-12-03)
+
+- `/automations list|add|once|pause|resume|approve|reject|delete`.
+- El engine en ejecución recarga el archivo cuando cambia (`mtime`), sin reiniciar AXIOMA.
+- `requires_approval` y `max_runs` se aplican; `allowed_tools`/`allowed_paths` siguen pendientes de
+  enforcement real en PermissionGateway.
+
+### Enforcement de política de automatizaciones (2026-12-03)
+
+- `ToolExecutor` aplica `allowed_tools` y `allowed_paths` mediante un `ContextVar` temporal
+  activado por `ProactiveEngine` durante cada ejecución.
+- `requires_approval`, `max_runs`, pausa/reanudación, `/automations` y recarga por mtime funcionando.
+- Tests de allowlist y persistencia; suite 28/28.

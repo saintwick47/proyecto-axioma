@@ -98,6 +98,45 @@ class CommandDef:
 # COMMAND PARSER COMMANDS MIXIN — handlers de los comandos operativos
 # ============================================================================
 
+def _parse_automation_flags(items: list[str]) -> tuple[list[str], dict]:
+    """Separa argumentos posicionales de flags de política."""
+    opts: dict = {}
+    rest: list[str] = []
+    i = 0
+    while i < len(items):
+        item = items[i]
+        if item == "--approval":
+            opts["requires_approval"] = True
+        elif item in {"--task-type", "--tools", "--paths", "--max-runs", "--late"}:
+            if i + 1 >= len(items):
+                raise ValueError(f"falta valor para {item}")
+            value = items[i + 1]
+            i += 1
+            if item == "--task-type":
+                opts["task_type"] = value
+            elif item == "--tools":
+                opts["allowed_tools"] = [x for x in value.split(",") if x]
+            elif item == "--paths":
+                opts["allowed_paths"] = [x for x in value.split(",") if x]
+            elif item == "--max-runs":
+                opts["max_runs"] = int(value)
+            else:
+                opts["max_late_minutes"] = float(value)
+        else:
+            rest.append(item)
+        i += 1
+    return rest, opts
+
+
+def _validate_automation_task_type(value: str | None) -> None:
+    if not value:
+        return
+    from src.domain.types import TaskType
+    if value not in {t.value for t in TaskType}:
+        raise ValueError(f"task_type inválido: {value}")
+
+
+
 class CommandParserCommandsMixin:
     """Handlers de los comandos de la CLI (mitad extraída de command_parser).
 
@@ -108,6 +147,57 @@ class CommandParserCommandsMixin:
     """
 
     # ── Handlers de comandos ──────────────────────────────────────────────
+
+    def _cmd_automations(self, args: List[str]) -> CommandResult:
+        """/automations [list|add|once|pause|resume|approve|reject|delete]."""
+        from src.core.proactive_engine import ProactiveEngine
+        action = (args[0] if args else "list").lower()
+        engine = ProactiveEngine()
+        try:
+            if action == "list":
+                rows = engine.list_automations()
+                if not rows:
+                    return CommandResult(success=True, output="No hay automatizaciones.")
+                lines = [f"{r['name']}: {'on' if r['enabled'] else 'off'} · "
+                         f"{r['interval_minutes']} min · {r.get('last_status') or 'sin ejecutar'}"
+                         for r in rows]
+                return CommandResult(success=True, output="\n".join(lines))
+            if action == "add":
+                rest, opts = _parse_automation_flags(args[1:])
+                if len(rest) < 3:
+                    raise ValueError("uso: /automations add <nombre> <minutos> <texto> [flags]")
+                name, minutes, query = rest[0], int(rest[1]), " ".join(rest[2:])
+                _validate_automation_task_type(opts.get("task_type"))
+                engine.add_automation(name, query, interval_minutes=minutes, **opts)
+                return CommandResult(success=True, output=f"Automatización creada: {name}")
+            if action == "once":
+                from datetime import datetime
+                rest, opts = _parse_automation_flags(args[1:])
+                if len(rest) < 3:
+                    raise ValueError("uso: /automations once <nombre> <ISO> <texto> [flags]")
+                name, when, query = rest[0], datetime.fromisoformat(rest[1]), " ".join(rest[2:])
+                _validate_automation_task_type(opts.get("task_type"))
+                engine.add_automation(name, query, run_at=when, **opts)
+                return CommandResult(success=True, output=f"Automatización única creada: {name}")
+            if len(args) < 2:
+                raise ValueError(f"uso: /automations {action} <nombre>")
+            name = args[1]
+            if action == "pause":
+                ok = engine.set_automation_enabled(name, False)
+            elif action == "resume":
+                ok = engine.set_automation_enabled(name, True)
+            elif action == "approve":
+                ok = engine.approve_automation(name)
+            elif action == "reject":
+                ok = engine.reject_automation(name)
+            elif action == "delete":
+                ok = engine.delete_automation(name)
+            else:
+                raise ValueError(f"acción desconocida: {action}")
+            return CommandResult(success=bool(ok),
+                                 output=(f"OK: {action} {name}" if ok else f"No existe: {name}"))
+        except Exception as exc:
+            return CommandResult(success=False, output=f"Error: {exc}")
 
     def _cmd_help(self, args: List[str]) -> CommandResult:
         """/help [command] — Ayuda general o específica."""

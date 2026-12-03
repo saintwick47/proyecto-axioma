@@ -7,13 +7,23 @@
 # ═══════════════════════════════════════════════════════════════
 from __future__ import annotations
 import asyncio
+import json
+try:
+    import fcntl
+except ImportError:  # Windows: sin lock POSIX
+    fcntl = None
 import logging
+from pathlib import Path
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from src.domain.entities import Message, MessageRole
 from src.utils.degradation import log_degraded
+try:
+    from config.paths import Paths
+except ImportError:  # aislamiento mínimo en tests/imports
+    Paths = None
 
 # ✅ CAAC Fase 1: TaskQueue — import seguro (solo para triggers proactivos)
 try:
@@ -25,6 +35,8 @@ except ImportError:
     _TASKQUEUE_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_AUTOMATION_FILE = (Paths.DATA if Paths is not None else Path("data")) / "automations.json"
 
 try:
     from src.core.feedback_loop import get_feedback_loop
@@ -45,6 +57,22 @@ class ProactiveTrigger:
     run_at_hours: List[int] = field(default_factory=list)  # [] = cualquier hora
     last_run: Optional[datetime] = None
     min_ewma_threshold: float = 0.0   # 0.0 = siempre ejecutar
+    run_at: Optional[datetime] = None  # una sola vez; fecha/hora local
+    one_shot: bool = False
+    last_status: Optional[str] = None
+    last_result: Optional[str] = None
+    history: List[Dict[str, Any]] = field(default_factory=list)
+    persisted: bool = False
+    allowed_tools: List[str] = field(default_factory=list)
+    allowed_paths: List[str] = field(default_factory=list)
+    requires_approval: bool = False
+    approved: bool = False
+    max_runs: Optional[int] = None
+    run_count: int = 0
+    idempotency_key: Optional[str] = None
+    task_type: Optional[str] = None
+    max_late_minutes: float = 5.0
+    updated_at: Optional[datetime] = None
 
     def should_fire(self, now: datetime) -> bool:
         if not self.enabled:
@@ -52,6 +80,14 @@ class ProactiveTrigger:
         # ✅ FIX v1.3.0: Verificar run_at_hours ANTES de last_run is None
         # Antes: last_run is None → return True (saltaba run_at_hours)
         # Esto causaba que morning_brief (horas [8,9]) disparara a las 15:44
+        if self.run_at is not None:
+            if (self.last_run is None and self.max_late_minutes is not None
+                    and now > self.run_at + timedelta(minutes=self.max_late_minutes)):
+                return False
+            if self.last_run is not None or now < self.run_at:
+                return False
+            return True
+        
         if self.run_at_hours and now.hour not in self.run_at_hours:
             return False
         if self.last_run is None:
@@ -106,6 +142,7 @@ class ProactiveEngine:
         voice_active_event=None,   # ✅ CAAC Fase 1: threading.Event compartido con VoicePipeline
         task_queue=None,           # ✅ CAAC Fase 1: TaskQueue opt-in para triggers proactivos
         startup_grace_seconds: float = 120.0,  # ✅ FIX v1.3.0: No disparar en los primeros 2 min
+        automation_path: Optional[Path] = None,
     ):
         self._dispatcher = dispatcher
         self._tts = tts
@@ -122,6 +159,12 @@ class ProactiveEngine:
         # ✅ FIX v1.3.0: Startup grace period
         self._startup_grace_seconds = startup_grace_seconds
         self._start_time: Optional[datetime] = None
+        self._automation_path = (Path(automation_path) if automation_path is not None
+                               else DEFAULT_AUTOMATION_FILE)
+        self._deleted_names: set[str] = set()
+        self._load_persisted_automations()
+        self._automation_mtime = (self._automation_path.stat().st_mtime
+                                 if self._automation_path.exists() else 0.0)
         logger.info(f"[ProactiveEngine] Inicializado (grace={startup_grace_seconds}s)")
 
     # ── Registro de triggers ──────────────────────────────────────────────────
@@ -129,6 +172,241 @@ class ProactiveEngine:
     def register_trigger(self, trigger: ProactiveTrigger) -> None:
         self._triggers.append(trigger)
         logger.info(f"[ProactiveEngine] Trigger registrado: {trigger.name}")
+
+    @staticmethod
+    def _trigger_to_dict(trigger: "ProactiveTrigger") -> Dict[str, Any]:
+        return {
+            "name": trigger.name, "query": trigger.query,
+            "interval_minutes": trigger.interval_minutes,
+            "enabled": trigger.enabled, "run_at_hours": list(trigger.run_at_hours),
+            "run_at": trigger.run_at.isoformat() if trigger.run_at else None,
+            "one_shot": trigger.one_shot,
+            "min_ewma_threshold": trigger.min_ewma_threshold,
+            "last_run": trigger.last_run.isoformat() if trigger.last_run else None,
+            "last_status": trigger.last_status, "last_result": trigger.last_result,
+            "allowed_tools": list(trigger.allowed_tools),
+            "allowed_paths": list(trigger.allowed_paths),
+            "requires_approval": trigger.requires_approval,
+            "approved": trigger.approved,
+            "max_runs": trigger.max_runs, "run_count": trigger.run_count,
+            "idempotency_key": trigger.idempotency_key,
+            "task_type": trigger.task_type,
+            "max_late_minutes": trigger.max_late_minutes,
+            "updated_at": trigger.updated_at.isoformat() if trigger.updated_at else None,
+            "history": trigger.history[-20:],
+        }
+
+    def _load_persisted_automations(self) -> None:
+        if not self._automation_path.exists():
+            return
+        try:
+            data = json.loads(self._automation_path.read_text(encoding="utf-8"))
+            for item in data if isinstance(data, list) else []:
+                run_at = datetime.fromisoformat(item["run_at"]) if item.get("run_at") else None
+                trigger = ProactiveTrigger(
+                    name=str(item["name"]), query=str(item["query"]),
+                    interval_minutes=int(item.get("interval_minutes", 0) or 0),
+                    enabled=bool(item.get("enabled", True)),
+                    run_at_hours=[int(h) for h in item.get("run_at_hours", [])],
+                    run_at=run_at, one_shot=bool(item.get("one_shot", run_at is not None)),
+                    min_ewma_threshold=float(item.get("min_ewma_threshold", 0.0)),
+                    last_run=(datetime.fromisoformat(item["last_run"])
+                              if item.get("last_run") else None),
+                    last_status=item.get("last_status"), last_result=item.get("last_result"),
+                    allowed_tools=list(item.get("allowed_tools") or []),
+                    allowed_paths=list(item.get("allowed_paths") or []),
+                    requires_approval=bool(item.get("requires_approval", False)),
+                    approved=bool(item.get("approved", False)),
+                    max_runs=item.get("max_runs"), run_count=int(item.get("run_count", 0) or 0),
+                    idempotency_key=item.get("idempotency_key"),
+                    task_type=item.get("task_type"),
+                    max_late_minutes=float(item.get("max_late_minutes", 5.0)),
+                    updated_at=(datetime.fromisoformat(item["updated_at"])
+                                 if item.get("updated_at") else None),
+                    history=list(item.get("history") or [])[-20:], persisted=True,
+                )
+                if not any(t.name == trigger.name for t in self._triggers):
+                    self._triggers.append(trigger)
+        except Exception as exc:
+            log_degraded(logger, exc, "src/core/proactive_engine.py:_load_persisted_automations")
+
+    def _save_automations(self) -> None:
+        persisted = [self._trigger_to_dict(t) for t in self._triggers if t.persisted]
+        _control = {"query", "interval_minutes", "run_at", "one_shot", "run_at_hours",
+                    "enabled", "requires_approval", "approved", "max_runs",
+                    "allowed_tools", "allowed_paths", "idempotency_key", "task_type",
+                    "max_late_minutes", "updated_at"}
+        _execution = {"last_run", "last_status", "last_result", "history", "run_count"}
+        try:
+            self._automation_path.parent.mkdir(parents=True, exist_ok=True)
+            lock_path = self._automation_path.with_suffix(".lock")
+            lock_handle = open(lock_path, "a", encoding="utf-8")
+            try:
+                if fcntl is not None:
+                    fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
+                previous = []
+                if self._automation_path.exists():
+                    try:
+                        previous = json.loads(self._automation_path.read_text(encoding="utf-8"))
+                    except Exception:
+                        previous = []
+                old_by_name = {x.get("name"): x for x in previous if isinstance(x, dict)}
+                for _name in self._deleted_names:
+                    old_by_name.pop(_name, None)
+                merged = []
+                for item in persisted:
+                    old = old_by_name.pop(item["name"], None)
+                    if not old:
+                        merged.append(item)
+                        continue
+                    out = dict(old)
+                    old_ctrl = str(old.get("updated_at") or "")
+                    new_ctrl = str(item.get("updated_at") or "")
+                    if new_ctrl >= old_ctrl:
+                        out.update({k: item.get(k) for k in _control if k in item})
+                    old_exec = str(old.get("last_run") or "")
+                    new_exec = str(item.get("last_run") or "")
+                    if new_exec >= old_exec:
+                        out.update({k: item.get(k) for k in _execution if k in item})
+                    merged.append(out)
+                # Un nombre ausente en la copia local no se borra aquí: puede ser
+                # un engine que aún no recargó. El borrado explícito se hace con
+                # delete_automation y el archivo queda consistente al recargar.
+                merged.extend(old_by_name.values())
+                tmp = self._automation_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+                tmp.chmod(0o600)
+                tmp.replace(self._automation_path)
+                self._automation_path.chmod(0o600)
+            finally:
+                if fcntl is not None:
+                    fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+                lock_handle.close()
+            self._automation_mtime = self._automation_path.stat().st_mtime
+        except Exception as exc:
+            log_degraded(logger, exc, "src/core/proactive_engine.py:_save_automations")
+
+    def add_automation(self, name: str, query: str, *, interval_minutes: int = 0,
+                       run_at: Optional[datetime] = None,
+                       run_at_hours: Optional[List[int]] = None,
+                       min_ewma_threshold: float = 0.0,
+                       allowed_tools: Optional[List[str]] = None,
+                       allowed_paths: Optional[List[str]] = None,
+                       requires_approval: bool = False,
+                       max_runs: Optional[int] = None,
+                       idempotency_key: Optional[str] = None,
+                       task_type: Optional[str] = None,
+                       max_late_minutes: float = 5.0,
+                       ) -> "ProactiveTrigger":
+        """Crea una automatización persistida (una vez o intervalo)."""
+        name, query = (name or "").strip(), (query or "").strip()
+        if not name or not query:
+            raise ValueError("nombre y consulta son obligatorios")
+        if any(t.name == name for t in self._triggers):
+            raise ValueError(f"ya existe una automatización con nombre {name!r}")
+        one_shot = run_at is not None
+        if not one_shot and interval_minutes <= 0:
+            raise ValueError("indicá interval_minutes > 0 o run_at")
+        if run_at_hours and any(h < 0 or h > 23 for h in run_at_hours):
+            raise ValueError("run_at_hours debe estar entre 0 y 23")
+        trigger = ProactiveTrigger(
+            name=name, query=query, interval_minutes=max(0, interval_minutes),
+            run_at=run_at, one_shot=one_shot, run_at_hours=list(run_at_hours or []),
+            min_ewma_threshold=min_ewma_threshold,
+            allowed_tools=list(allowed_tools or []),
+            allowed_paths=list(allowed_paths or []),
+            requires_approval=requires_approval,
+            max_runs=max_runs,
+            idempotency_key=idempotency_key,
+            task_type=task_type, max_late_minutes=max_late_minutes,
+            updated_at=datetime.now(),
+            persisted=True,
+        )
+        self._triggers.append(trigger)
+        self._deleted_names.discard(name)
+        self._save_automations()
+        logger.info(f"[ProactiveEngine] Automatización creada: {name}")
+        return trigger
+
+    def list_automations(self) -> List[Dict[str, Any]]:
+        return [self._trigger_to_dict(t) for t in self._triggers if t.persisted]
+
+    def set_automation_enabled(self, name: str, enabled: bool) -> bool:
+        for trigger in self._triggers:
+            if trigger.name == name and trigger.persisted:
+                trigger.enabled = bool(enabled)
+                trigger.updated_at = datetime.now()
+                self._save_automations()
+                return True
+        return False
+
+    def delete_automation(self, name: str) -> bool:
+        for idx, trigger in enumerate(self._triggers):
+            if trigger.name == name and trigger.persisted:
+                del self._triggers[idx]
+                self._deleted_names.add(name)
+                self._save_automations()
+                return True
+        return False
+
+    def _record_automation_run(self, trigger: "ProactiveTrigger", status: str,
+                               result: str = "") -> None:
+        if not trigger.persisted:
+            return
+        trigger.last_status = status
+        trigger.last_result = (result or "")[:500]
+        trigger.last_run = datetime.now()
+        trigger.history.append({"at": trigger.last_run.isoformat(timespec="seconds"),
+                                "status": status, "result": trigger.last_result})
+        trigger.history = trigger.history[-20:]
+        if trigger.one_shot:
+            trigger.enabled = False
+        trigger.run_count += 1
+        if trigger.max_runs is not None and trigger.run_count >= trigger.max_runs:
+            trigger.enabled = False
+        self._save_automations()
+
+    def reload_automations(self) -> None:
+        """Recarga automatizaciones persistidas si el archivo cambió."""
+        if not self._automation_path.exists():
+            return
+        self._triggers = [t for t in self._triggers if not t.persisted]
+        self._load_persisted_automations()
+        self._automation_mtime = self._automation_path.stat().st_mtime
+
+    def _maybe_reload_automations(self) -> None:
+        if (self._automation_path.exists()
+                and self._automation_path.stat().st_mtime != self._automation_mtime):
+            self.reload_automations()
+
+    @staticmethod
+    def _automation_block_reason(trigger: "ProactiveTrigger") -> Optional[str]:
+        if trigger.requires_approval and not trigger.approved:
+            return "pending_approval"
+        if trigger.max_runs is not None and trigger.run_count >= trigger.max_runs:
+            return "max_runs"
+        return None
+
+    def approve_automation(self, name: str) -> bool:
+        for trigger in self._triggers:
+            if trigger.name == name and trigger.persisted:
+                trigger.approved = True
+                trigger.enabled = True
+                trigger.updated_at = datetime.now()
+                self._save_automations()
+                return True
+        return False
+
+    def reject_automation(self, name: str) -> bool:
+        for trigger in self._triggers:
+            if trigger.name == name and trigger.persisted:
+                trigger.approved = False
+                trigger.enabled = False
+                trigger.updated_at = datetime.now()
+                self._save_automations()
+                return True
+        return False
+
 
     def register_dynamic_triggers(self) -> None:
         """
@@ -211,9 +489,18 @@ class ProactiveEngine:
                     await asyncio.sleep(60)
                     continue
 
+            self._maybe_reload_automations()
             ewma = await self._get_ewma()
 
             for trigger in self._triggers:
+                if (trigger.run_at is not None and trigger.last_run is None
+                        and now > trigger.run_at + timedelta(minutes=trigger.max_late_minutes)):
+                    trigger.last_status = "missed"
+                    trigger.last_run = now
+                    trigger.enabled = False
+                    if trigger.persisted:
+                        self._save_automations()
+                    continue
                 if not trigger.should_fire(now):
                     continue
                 if ewma < trigger.min_ewma_threshold:
@@ -228,8 +515,17 @@ class ProactiveEngine:
                         f"[ProactiveEngine] {trigger.name} postponed — voz activa"
                     )
                     continue
-                asyncio.create_task(self._fire(trigger))
+                _block = self._automation_block_reason(trigger)
+                if _block:
+                    trigger.last_status = _block
+                    trigger.last_run = now
+                    if trigger.persisted:
+                        self._save_automations()
+                    continue
                 trigger.last_run = now
+                if trigger.persisted:
+                    self._save_automations()
+                asyncio.create_task(self._fire(trigger))
 
             await asyncio.sleep(60)
 
@@ -264,12 +560,17 @@ class ProactiveEngine:
 
         logger.info(f"[ProactiveEngine] Firing: {trigger.name}")
         self._last_fire_time = datetime.now()  # [B2]: track for voice idle
+        from src.tools_mcp.tool_executor import (
+            set_automation_policy, reset_automation_policy,
+        )
+        _policy_token = set_automation_policy(trigger.allowed_tools, trigger.allowed_paths)
         try:
             if trigger.query == "__SYSTEM_CHECK__":
                 await self._handle_system_check()
                 return
 
-            msg = Message(content=trigger.query, role=MessageRole.SYSTEM)
+            _md = {"forced_task_type": trigger.task_type} if trigger.task_type else {}
+            msg = Message(content=trigger.query, role=MessageRole.SYSTEM, metadata=_md)
 
             # ✅ CAAC Fase 1: TaskQueue opt-in — solo triggers proactivos van a la cola
             if _TASKQUEUE_AVAILABLE and self._task_queue is not None and TaskPriority is not None:
@@ -301,8 +602,10 @@ class ProactiveEngine:
 
             if response.error:
                 logger.warning(f"[ProactiveEngine] {trigger.name} error: {response.error}")
+                self._record_automation_run(trigger, "error", str(response.error))
                 return
 
+            self._record_automation_run(trigger, "ok", response.content or "")
             if self._tts:
                 prefix = f"Aviso de {trigger.name.replace('_', ' ')}: "
                 text = prefix + (response.content or "")[:300]
@@ -315,6 +618,9 @@ class ProactiveEngine:
 
         except Exception as e:
             logger.error(f"[ProactiveEngine] Fire error {trigger.name}: {e}")
+            self._record_automation_run(trigger, "error", str(e))
+        finally:
+            reset_automation_policy(_policy_token)
 
     async def _handle_system_check(self) -> None:
         """Chequeo de salud sin LLM — usa ContextSensor."""

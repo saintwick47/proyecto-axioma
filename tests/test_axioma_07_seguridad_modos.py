@@ -925,3 +925,64 @@ def test_web_vacia_y_conversion_financiera():
     assert _web_result_empty("Resultado real con contenido suficiente") is False
     assert _extraer_conversion_dolar("pagar 10 dólares con MercadoPago") == (10.0, "tarjeta")
     assert _extraer_conversion_dolar("cuántos pesos son 100 dólares") == (100.0, "oficial")
+
+
+def test_politica_automatizacion_bloquea_tools_y_rutas(tmp_path):
+    import asyncio
+
+    from src.tools_mcp.tool_executor import (
+        get_executor, set_automation_policy, reset_automation_policy,
+    )
+
+    async def ejecutar():
+        return await get_executor().run("calculator", expression="2+2")
+
+    token = set_automation_policy(["web_search"], [str(tmp_path)])
+    try:
+        r = asyncio.run(ejecutar())
+        assert not r.success
+        assert r.metadata.get("automation_policy_denied") is True
+    finally:
+        reset_automation_policy(token)
+    token = set_automation_policy(["calculator"], [str(tmp_path)])
+    try:
+        r = asyncio.run(ejecutar())
+        assert r.success, r.error
+    finally:
+        reset_automation_policy(token)
+
+
+def test_automation_merge_y_tarea_vencida(tmp_path):
+    from datetime import datetime, timedelta
+    from src.core.proactive_engine import ProactiveEngine
+
+    store = tmp_path / "auto.json"
+    a = ProactiveEngine(automation_path=store)
+    a.add_automation("x", "hola", interval_minutes=5)
+    b = ProactiveEngine(automation_path=store)
+    b.set_automation_enabled("x", False)
+    a._record_automation_run(a._triggers[-1], "ok", "resultado")
+    c = ProactiveEngine(automation_path=store)
+    row = c.list_automations()[0]
+    assert row["enabled"] is False
+    assert row["history"][-1]["status"] == "ok"
+
+    late = ProactiveEngine(automation_path=tmp_path / "late.json")
+    t = late.add_automation("late", "q", run_at=datetime.now() - timedelta(minutes=10),
+                            max_late_minutes=1)
+    assert not t.should_fire(datetime.now())
+
+
+def test_parser_flags_automatizacion():
+    from src.interfaces.cli.command_parser_commands import _parse_automation_flags
+
+    rest, opts = _parse_automation_flags([
+        "nombre", "5", "decime", "el", "clima",
+        "--task-type", "weather_query", "--tools", "web_search",
+        "--paths", "/tmp", "--approval", "--max-runs", "2",
+    ])
+    assert rest == ["nombre", "5", "decime", "el", "clima"]
+    assert opts == {
+        "task_type": "weather_query", "allowed_tools": ["web_search"],
+        "allowed_paths": ["/tmp"], "requires_approval": True, "max_runs": 2,
+    }

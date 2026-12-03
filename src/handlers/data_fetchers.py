@@ -126,7 +126,7 @@ class DataFetchers(WeatherFetcherMixin):
         # Ahora se combinan los pedidos y se avisa qué país no tiene fuente.
         partes: List[str] = []
         quiere_riesgo = bool(re.search(r"riesgo\s*pa[ií]s", query.lower()))
-        quiere_dolar = bool(re.search(r"\bd[oó]lar(es)?\b", query.lower()))
+        quiere_dolar = bool(re.search(r"\bd[oó]lar(?:es|blue)?\b", query.lower()))
         if quiere_riesgo:
             try:
                 partes.append((await self._fetch_riesgo_pais(query))["content"])

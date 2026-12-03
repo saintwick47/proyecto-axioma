@@ -947,3 +947,43 @@ def test_todas_las_llamadas_a_log_cli_event_aceptan_sus_argumentos():
              and getattr(n.func, "id", "") == "_log_cli_event"
              and any(k.arg not in aceptados for k in n.keywords if k.arg)]
     assert malas == [], f"llamadas con argumentos que la función no acepta: {malas}"
+
+
+def test_automations_persistencia_pausa_y_una_vez(tmp_path):
+    import json
+    from datetime import datetime, timedelta
+
+    from src.core.proactive_engine import ProactiveEngine
+
+    store = tmp_path / "automations.json"
+    engine = ProactiveEngine(automation_path=store)
+    trigger = engine.add_automation("resumen", "decime el clima", interval_minutes=15)
+    assert trigger.persisted and trigger.interval_minutes == 15
+    assert json.loads(store.read_text(encoding="utf-8"))[0]["name"] == "resumen"
+
+    engine2 = ProactiveEngine(automation_path=store)
+    assert [a["name"] for a in engine2.list_automations()] == ["resumen"]
+    assert engine2.set_automation_enabled("resumen", False)
+    assert ProactiveEngine(automation_path=store).list_automations()[0]["enabled"] is False
+
+    one = ProactiveEngine(automation_path=tmp_path / "one.json")
+    t = one.add_automation("unico", "avisá", run_at=datetime.now() - timedelta(seconds=1))
+    assert t.one_shot and t.should_fire(datetime.now())
+    t.last_run = datetime.now()
+    assert not t.should_fire(datetime.now())
+
+
+def test_automation_politica_aprobacion_y_limite(tmp_path):
+    from src.core.proactive_engine import ProactiveEngine
+
+    engine = ProactiveEngine(automation_path=tmp_path / "policy.json")
+    trigger = engine.add_automation(
+        "riesgosa", "organizá descargas", interval_minutes=5,
+        requires_approval=True, max_runs=1,
+    )
+    assert trigger.approved is False
+    assert engine._automation_block_reason(trigger) == "pending_approval"
+    assert engine.approve_automation("riesgosa")
+    assert engine._automation_block_reason(trigger) is None
+    trigger.run_count = 1
+    assert engine._automation_block_reason(trigger) == "max_runs"

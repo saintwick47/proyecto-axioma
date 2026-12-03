@@ -70,6 +70,14 @@ class DispatcherProcessStepsMixin:
         Devuelve (task_type, confidence). Extraído de `process()` (pieza 7).
         """
         from src.core.dispatcher_process import _is_system_command_intent  # noqa: F401 — diferido
+        _forced = (message.metadata or {}).get("forced_task_type")
+        if _forced:
+            try:
+                from src.domain.types import TaskType
+                if _forced in {t.value for t in TaskType}:
+                    return str(_forced), 0.99
+            except Exception as exc:
+                log_degraded(logger, exc, "DispatcherProcessSteps._preclasificar (forced_task_type inválido)")
         _pre_task = None
         _pre_reason = None
         try:

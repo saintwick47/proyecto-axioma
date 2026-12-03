@@ -246,8 +246,8 @@ class TestFase2Traces:
         check("/traces registrado",
               "traces" in parser._commands, "sí", SECTION)
         # ✅ v0.6.9v: en vez de grepear el docstring, se CUENTA la realidad.
-        check("el parser registra 17 comandos (número real)",
-              len(parser._commands) == 17, f"{len(parser._commands)} comandos", SECTION)
+        check("el parser registra 18 comandos (número real)",
+              len(parser._commands) == 18, f"{len(parser._commands)} comandos", SECTION)
         r = parser.handle("/traces stats")
         check("/traces stats responde OK",
               r.success is True and "success_rate" in r.output, "OK", SECTION)

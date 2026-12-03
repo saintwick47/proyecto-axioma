@@ -12,10 +12,12 @@
 from __future__ import annotations
 
 import asyncio
+from contextvars import ContextVar
 import logging
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .tool_base import (
@@ -110,6 +112,56 @@ def _log_tool_event(
             )
     except Exception as _d2e:
         logging.getLogger(__name__).debug(f"[D2 tool_executor.py:112] excepción degradada (intencional): {_d2e}")
+
+
+# ============================================================================
+# POLÍTICA TEMPORAL DE AUTOMATIZACIONES
+# ============================================================================
+# Una automatización puede imponer allowed_tools/allowed_paths mientras corre.
+# El ContextVar se propaga a las coroutines hijas (dispatcher, tool calls) y se
+# resetea al terminar; no afecta al chat normal.
+_AUTOMATION_ALLOWED_TOOLS: ContextVar[Optional[frozenset[str]]] = ContextVar(
+    "automation_allowed_tools", default=None)
+_AUTOMATION_ALLOWED_PATHS: ContextVar[Optional[tuple[str, ...]]] = ContextVar(
+    "automation_allowed_paths", default=None)
+
+
+def set_automation_policy(allowed_tools: Optional[List[str]],
+                          allowed_paths: Optional[List[str]]) -> object:
+    """Activa la allowlist temporal; devuelve el token para resetear."""
+    tools = frozenset(allowed_tools) if allowed_tools else None
+    paths = tuple(allowed_paths) if allowed_paths else None
+    token_tools = _AUTOMATION_ALLOWED_TOOLS.set(tools)
+    token_paths = _AUTOMATION_ALLOWED_PATHS.set(paths)
+    return (token_tools, token_paths)
+
+
+def reset_automation_policy(token: object) -> None:
+    token_tools, token_paths = token  # type: ignore[misc]
+    _AUTOMATION_ALLOWED_PATHS.reset(token_paths)
+    _AUTOMATION_ALLOWED_TOOLS.reset(token_tools)
+
+
+def _automation_tool_allowed(tool_name: str) -> Optional[str]:
+    allowed = _AUTOMATION_ALLOWED_TOOLS.get()
+    if allowed is not None and tool_name not in allowed:
+        return f"tool '{tool_name}' no permitida por la política de la automatización"
+    return None
+
+
+def _automation_path_allowed(*paths: str) -> Optional[str]:
+    allowed = _AUTOMATION_ALLOWED_PATHS.get()
+    if allowed is None:
+        return None
+    candidates = [p for p in paths if p]
+    if not candidates:
+        return None
+    roots = [Path(p).expanduser().resolve() for p in allowed]
+    for raw in candidates:
+        resolved = Path(raw).expanduser().resolve()
+        if not any(resolved == root or root in resolved.parents for root in roots):
+            return f"ruta '{raw}' fuera de allowed_paths"
+    return None
 
 
 # ============================================================================
@@ -278,6 +330,20 @@ class ToolExecutor:
         """
         ctx = context or ExecutionContext()
         t0 = time.perf_counter()
+        _policy_error = _automation_tool_allowed(tool_name)
+        if _policy_error:
+            return ToolResult.fail(error=_policy_error, tool_name=tool_name,
+                                     latency_ms=(time.perf_counter() - t0) * 1000,
+                                     metadata={"automation_policy_denied": True})
+        _path_error = _automation_path_allowed(
+            ctx.resource_path,
+            *[str(v) for k, v in kwargs.items()
+              if k in {"path", "file_path", "directory", "folder", "target", "dest", "source"}],
+        )
+        if _path_error:
+            return ToolResult.fail(error=_path_error, tool_name=tool_name,
+                                     latency_ms=(time.perf_counter() - t0) * 1000,
+                                     metadata={"automation_policy_denied": True})
 
         # ── 1. Resolver tool ─────────────────────────────────────────────
         try:
