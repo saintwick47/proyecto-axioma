@@ -31,7 +31,9 @@ from config.settings import settings
 from src.domain.types import TaskType
 
 # ✅ CORREGIDO: Imports de módulos refactorizados
-from src.router.classifier_core import IntentClassifierCore, _log_router, _log_error, _f2llm_predict
+from src.router.classifier_core import (
+    IntentClassifierCore, _log_router, _log_error, _f2llm_predict, set_route_text,
+)
 from src.router.classifier_api import APIDetector
 from src.router.classifier_external_data import ClassifierExternalDataMixin
 import json as _json
@@ -288,6 +290,7 @@ class IntentClassifier(ClassifierExternalDataMixin):
             >>> print(f"Task: {result['task_type']}, Method: {result['method']}")
         """
         start = time.time()
+        set_route_text(text)
         _log_router(text[:50], "PENDING", "classifying", 0.0)
         self._core._stats["total_classifications"] += 1
 

@@ -70,6 +70,13 @@ class DispatcherProcessStepsMixin:
         """
         from src.core.dispatcher_process import _is_system_command_intent
         _forced = (message.metadata or {}).get("forced_task_type")
+        # ✅ 2026-12-04 (revisión): solo se acepta de mensajes de SISTEMA (ProactiveEngine). Hoy las
+        # interfaces crean Message(role=user) sin metadata del cliente, pero si alguna pasara metadata
+        # externa, un usuario podría saltear el clasificador y sus guards forzando una ruta.
+        if _forced and getattr(message.role, "value", message.role) != "system":
+            log_degraded(logger, ValueError("forced_task_type ignorado: el mensaje no es de sistema"),
+                         "DispatcherProcessSteps._preclasificar (forced_task_type de usuario)")
+            _forced = None
         if _forced:
             try:
                 from src.domain.types import TaskType

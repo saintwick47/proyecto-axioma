@@ -992,3 +992,19 @@ def test_automation_politica_aprobacion_y_limite(tmp_path):
     assert engine._automation_block_reason(trigger) is None
     trigger.run_count = 1
     assert engine._automation_block_reason(trigger) == "max_runs"
+
+
+def test_aprobacion_se_invalida_si_cambia_la_politica(tmp_path):
+    from src.core.proactive_engine import ProactiveEngine
+
+    engine = ProactiveEngine(automation_path=tmp_path / "approval.json")
+    trigger = engine.add_automation(
+        "politica", "hola", interval_minutes=5, requires_approval=True,
+        allowed_tools=["web_search"],
+    )
+    assert engine.approve_automation("politica")
+    assert engine._automation_block_reason(trigger) is None
+    trigger.allowed_tools = ["web_search", "terminal_exec"]
+    assert engine._automation_block_reason(trigger) == "pending_approval"
+    assert engine.approve_automation("politica")
+    assert engine._automation_block_reason(trigger) is None

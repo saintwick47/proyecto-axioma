@@ -506,8 +506,12 @@ class APIDetector:
             )
             return False
         text_normalized = self._normalize_text(text)
-        # Un pedido explícito de búsqueda o un porcentaje no es cotización.
-        if re.search(r"\b(busca|buscá|buscame)\b", text_normalized):
+        # Proyecciones/históricos, o una búsqueda de noticias/análisis, no son una cotización.
+        # ✅ 2026-12-04: antes cualquier "buscá/buscame" descartaba finanzas, así que "buscá el dólar
+        # blue hoy" pasaba de dolarapi (rápido, exacto) a web_search (30 s + síntesis del 9B).
+        if (re.search(r"\b(pronostico|prediccion|proyeccion|estimacion|historico|evolucion)\b", text_normalized)
+                or (re.search(r"\b(busca|buscame)\b", text_normalized)
+                    and re.search(r"\b(noticias?|motivo|por que|analisis)\b", text_normalized))):
             _log_classifier_api("finance_query", False, "search_guard", text, {})
             return False
         if re.search(r"\b\d+\s*%", text_normalized):
@@ -551,10 +555,12 @@ class APIDetector:
         if re.search(r"\bnoticias?\s+(hay\s+)?(sobre|acerca de)\b", text_normalized):
             _log_classifier_api("web_search_query", True, "noticia_tematica", text, {})
             return True
-            if re.search(r"\b(busca|buscá|buscame)\b.*\b(pronostico|precio|cotizacion|dolar|euro)\b",
-                         text_normalized):
-                _log_classifier_api("web_search_query", True, "busqueda_dato", text, {})
-                return True
+        # ✅ 2026-12-04: este bloque estaba indentado DENTRO del `if` anterior, después de su
+        # `return True`: código muerto, la regla nunca corría.
+        if re.search(r"\b(busca|buscame)\b.*\b(pronostico|prediccion|proyeccion|precio|cotizacion|dolar|euro)\b",
+                     text_normalized):
+            _log_classifier_api("web_search_query", True, "busqueda_dato", text, {})
+            return True
         result = any(re.search(p, text_normalized, re.I) for p in self.WEB_SEARCH_PATTERNS)
         if result:
             matched = next((p for p in self.WEB_SEARCH_PATTERNS if re.search(p, text_normalized, re.I)), None)

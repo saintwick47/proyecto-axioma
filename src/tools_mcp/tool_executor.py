@@ -126,10 +126,27 @@ _AUTOMATION_ALLOWED_PATHS: ContextVar[tuple[str, ...] | None] = ContextVar(
     "automation_allowed_paths", default=None)
 
 
+# ✅ 2026-12-04 (revisión de seguridad): una automatización SIN --tools corría con TODAS las tools
+# (lista vacía = sin restricción), incluidas terminal_exec, fs_write/fs_delete/fs_move y
+# sys_open_app, sin nadie delante. Ahora vacío = conjunto SEGURO de solo lectura/consulta; para
+# permitir todo hay que pedirlo de forma explícita con "*".
+AUTOMATION_SAFE_TOOLS: frozenset[str] = frozenset({
+    "weather", "finance", "news", "web_search", "calculator", "corpus_search"})
+_TEXT_KWARGS = frozenset({"query", "expression", "text", "content", "message", "prompt", "command"})
+_PATH_KWARGS = frozenset({
+    "path", "file_path", "directory", "folder", "target", "dest", "source", "src", "dst",
+    "cwd", "working_dir", "output", "output_path", "filename", "old_path", "new_path"})
+
+
 def set_automation_policy(allowed_tools: list[str] | None,
                           allowed_paths: list[str] | None) -> object:
-    """Activa la allowlist temporal; devuelve el token para resetear."""
-    tools = frozenset(allowed_tools) if allowed_tools else None
+    """Activa la allowlist temporal; devuelve el token para resetear.
+
+    `allowed_tools` vacío/None → AUTOMATION_SAFE_TOOLS; "*" → sin restricción de tools."""
+    if allowed_tools and "*" in allowed_tools:
+        tools: frozenset[str] | None = None
+    else:
+        tools = frozenset(allowed_tools) if allowed_tools else AUTOMATION_SAFE_TOOLS
     paths = tuple(allowed_paths) if allowed_paths else None
     token_tools = _AUTOMATION_ALLOWED_TOOLS.set(tools)
     token_paths = _AUTOMATION_ALLOWED_PATHS.set(paths)
@@ -147,6 +164,33 @@ def _automation_tool_allowed(tool_name: str) -> str | None:
     if allowed is not None and tool_name not in allowed:
         return f"tool '{tool_name}' no permitida por la política de la automatización"
     return None
+
+
+def automation_tool_denied(tool_name: str) -> str | None:
+    """API pública: motivo si la política activa niega `tool_name` (None = permitido o sin política).
+    La usan las operaciones de SystemAgent que NO pasan por ToolExecutor (Popen/mkdir directos)."""
+    return _automation_tool_allowed(tool_name)
+
+
+def _automation_path_candidates(tool_name: str, resource_path: str | None,
+                                kwargs: dict[str, object]) -> list[str]:
+    """Rutas que una llamada toca: resource_path, kwargs de ruta conocidos y CUALQUIER string con
+    forma de ruta (/…, ~/…, ./…, ../…), también dentro de listas. Antes solo se miraban 7 nombres:
+    una tool con `output_path`, `cwd` o `paths=[…]` salteaba allowed_paths."""
+    out: list[str] = [resource_path] if resource_path else []
+    for k, v in kwargs.items():
+        vals = list(v) if isinstance(v, (list, tuple)) else [v]
+        for item in vals:
+            if not isinstance(item, (str, Path)):
+                continue
+            txt = str(item)
+            if k in _TEXT_KWARGS:        # texto libre ("TCP/IP", "10/2"): no es una ruta
+                continue
+            es_ruta = txt.startswith(("/", "~", "./", "../"))
+            # `target` de sys_open_app es un NOMBRE de app ("firefox"): no es una ruta.
+            if es_ruta or (k in _PATH_KWARGS and not (tool_name == "sys_open_app" and k == "target")):
+                out.append(txt)
+    return out
 
 
 def _automation_path_allowed(*paths: str) -> str | None:
@@ -336,11 +380,15 @@ class ToolExecutor:
             return ToolResult.fail(error=_policy_error, tool_name=tool_name,
                                      latency_ms=(time.perf_counter() - t0) * 1000,
                                      metadata={"automation_policy_denied": True})
+        # Con allowed_paths activo, un comando de shell puede tocar cualquier ruta: no se puede
+        # garantizar el confinamiento, así que terminal_exec se niega.
+        if _AUTOMATION_ALLOWED_PATHS.get() is not None and tool_name == "terminal_exec":
+            return ToolResult.fail(
+                error="terminal_exec no se permite con allowed_paths (no se puede confinar un comando)",
+                tool_name=tool_name, latency_ms=(time.perf_counter() - t0) * 1000,
+                metadata={"automation_policy_denied": True})
         _path_error = _automation_path_allowed(
-            ctx.resource_path,
-            *[str(v) for k, v in kwargs.items()
-              if k in {"path", "file_path", "directory", "folder", "target", "dest", "source"}],
-        )
+            *_automation_path_candidates(tool_name, ctx.resource_path, kwargs))
         if _path_error:
             return ToolResult.fail(error=_path_error, tool_name=tool_name,
                                      latency_ms=(time.perf_counter() - t0) * 1000,

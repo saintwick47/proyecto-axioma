@@ -38,7 +38,9 @@ import logging
 import re
 import time
 import json
-from functools import lru_cache
+import threading
+from collections import OrderedDict
+from contextvars import ContextVar
 from typing import Optional, Dict, Any, List, Tuple
 from pathlib import Path
 from datetime import datetime
@@ -184,9 +186,51 @@ def _load_shadow_model() -> dict[str, Any] | None:
         return None
 
 
-@lru_cache(maxsize=512)
+# ✅ 2026-12-04 (revisión): el shadow se calculaba sobre `query` = preview de 50 caracteres (los
+# call sites de _log_router pasan text[:50]) → margen/score de textos largos salían de una consulta
+# truncada y no coincidían con `replay`/`--recompute-shadow`. `classify()` publica el texto completo
+# en este ContextVar (se copia a to_thread) y el shadow lo usa si coincide con el preview.
+_ROUTE_FULL_TEXT: ContextVar[str] = ContextVar("route_full_text", default="")
+
+
+def set_route_text(text: str) -> None:
+    _ROUTE_FULL_TEXT.set(text or "")
+
+
+def _shadow_text(preview: str) -> str:
+    full = _ROUTE_FULL_TEXT.get()
+    clave = lambda t: re.sub(r"[^a-z0-9]", "", (t or "").lower())[:20]   # noqa: E731
+    return full if full and clave(full) == clave(preview) else preview
+
+
+# Caché LRU propia (reemplaza lru_cache): NO memoriza fallos del modelo. Con lru_cache, una consulta
+# hecha mientras el embedding aún cargaba quedaba fijada en (None, 0, 0) hasta reiniciar.
+_F2LLM_CACHE: OrderedDict[str, tuple[str | None, float, float]] = OrderedDict()
+_F2LLM_CACHE_MAX = 512
+_F2LLM_LOCK = threading.Lock()
+
+
 def _f2llm_predict(query: str) -> tuple[str | None, float, float]:
-    """Predicción F2LLM+LinearSVC: (label, margen top1-top2, score top1)."""
+    """Predicción F2LLM+LinearSVC: (label, margen top1-top2, score top1), con caché de aciertos."""
+    with _F2LLM_LOCK:
+        hit = _F2LLM_CACHE.get(query)
+        if hit is not None:
+            _F2LLM_CACHE.move_to_end(query)
+            return hit
+    res = _f2llm_compute(query)
+    if res[0] is not None:
+        with _F2LLM_LOCK:
+            _F2LLM_CACHE[query] = res
+            while len(_F2LLM_CACHE) > _F2LLM_CACHE_MAX:
+                _F2LLM_CACHE.popitem(last=False)
+    return res
+
+
+_f2llm_predict.cache_clear = _F2LLM_CACHE.clear  # type: ignore[attr-defined]
+
+
+def _f2llm_compute(query: str) -> tuple[str | None, float, float]:
+    """Cálculo sin caché del F2LLM+LinearSVC."""
     try:
         model = _load_shadow_model()
         if not model:
@@ -258,7 +302,7 @@ def _log_router(query: str, task_type: str, model_selected: str,
                 from config.settings import settings as _rs
                 if (getattr(_rs, "router_shadow_mode", False)
                         and task_type not in ("INIT", "FACADE", "CORE", "PENDING", "UNKNOWN")):
-                    _label, _margin, _score = _f2llm_predict(query)
+                    _label, _margin, _score = _f2llm_predict(_shadow_text(query))
                     _shadow = _label or _shadow_route(query)
                     log.log_event("ROUTE_SHADOW",
                                   f"old={task_type} shadow={_shadow} margin={_margin:.3f}",
@@ -389,7 +433,7 @@ class IntentClassifierCore(
             logger.debug("No trained model found, using keyword fallback")
             return
         try:
-            with open(self.model_path, "r", encoding="utf-8") as f:
+            with open(self.model_path, encoding="utf-8") as f:
                 data = json.load(f)
             self._training_vectors = data.get("vectors", {})
             duration = time.perf_counter() - start

@@ -647,7 +647,7 @@ task_mappings:
     # Los archivos se fusionan por tema; tope ideal 1000 y tolerancia hasta 1200. Al superar
     # 1200, analizar extracción a un archivo existente o nuevo de la misma familia.
 class TestTamanoDeArchivosDeTest:
-    LIMITE = 1000
+    LIMITE = 1200
 
     def test_ningun_archivo_supera_el_limite(self):
         excedidos = {}

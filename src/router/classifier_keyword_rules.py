@@ -55,8 +55,11 @@ _NONCODE_TEST = re.compile(
 # este mixin y APIDetector (classifier_api.py) — una sola fuente de verdad.
 _CODE_INFO = re.compile(
     r"\b(saber|entender|explic\w*|que hace|para que sirve|como funciona|significa)\b")
+# ✅ 2026-12-04: la exclusión va ADYACENTE al sustantivo ("código de descuento"). Antes bastaba un
+# "de descuento" en cualquier lugar y bloqueaba "escribime un script que calcule el 15% de descuento".
 _CODE_NOCODE = re.compile(
-    r"\b(de (matematica|yoga|radio|entrenamiento|descuento|ejercicio|cocina|baile)|"
+    r"\b((clase|programa|codigo|script|funcion|modulo) de "
+    r"(matematica|yoga|radio|entrenamiento|descuento|ejercicios?|cocina|baile)|"
     r"postal|pelicula|gimnasio)\b")
 _CODE_VERBO = re.compile(
     r"\b(crea|genera|escribi|escribe|arma|implementa|desarrolla|escribime|haceme|hace|"
@@ -101,6 +104,16 @@ def is_code_creation_request(text: str) -> bool:
         return False
     return bool(lang or _CODE_TESTS.search(t) or _CODE_ACCION.search(t)
                 or (_CODE_TEST_SOLO.search(t) and _CODE_TEST_FUERTE.search(t)))
+
+
+_HORA_NO = re.compile(r"\b(hasta|desde|a) que hora\b|\bhorarios?\b|\b(atiende|abre|cierra|empieza|termina|sale|llega)\b")
+_HORA_REAL = re.compile(r"\b(que hora es|hora actual|hora en|zona horaria|decime la hora|dame la hora)\b")
+_PRONOSTICO_ECON = re.compile(
+    r"\b(dolar(es)?|euro(s)?|bitcoin|inflacion|economia|bolsa|mercado|acciones|ventas|precio(s)?|"
+    r"cotizacion|riesgo pais)\b")
+
+
+_PROYECCION = re.compile(r"\b(pronostico|prediccion|proyeccion|estimacion|historico|evolucion)\b")
 
 
 class ClassifierKeywordRulesMixin:
@@ -254,20 +267,24 @@ class ClassifierKeywordRulesMixin:
         if re.search(r"\b(farmacia|comercio|local|negocio)\b", _text_sin_comillas) and re.search(
                 r"\b(abre|abren|cierra|cierran|horario|hasta que hora)\b", _text_sin_comillas):
             return TaskType.WEB_SEARCH.value, 0.8
-        if re.search(r"\b\d+\s*%", _text_sin_comillas):
-            return TaskType.GENERAL_CHAT.value, 0.8
-        if (re.search(r"\b(hasta que hora|horario|atiende|abre|cierra)\b", _text_sin_comillas)
-                and not re.search(r"\b(que hora es|hora actual|hora en|zona horaria)\b", _text_sin_comillas)):
-            return TaskType.GENERAL_CHAT.value, 0.8
+        # ✅ 2026-12-04 (revisión): se quitaron dos retornos tempranos a general_chat ("%" y
+        # "abre/cierra/horario"). Corrían ANTES de KEYWORD_MAP y pisaban rutas legítimas:
+        # "traducí: aumentó 30%", "resumime: el 40% votó" o "traducí: la tienda abre a las 9" caían a
+        # chat. Los falsos positivos reales son de keywords concretas y se filtran abajo.
         if re.search(r"\bcarta de renuncia\b", _text_sin_comillas):
             return TaskType.GENERAL_CHAT.value, 0.8
         if re.search(r"\bparo\b", _text_sin_comillas) and re.search(
                 r"\b(transporte|colectivos|trenes|servicio)\b", _text_sin_comillas):
             return TaskType.NEWS_SEARCH.value, 0.8
+        _t_fold = _code_fold(_text_no_quotes)
         matches = [
             self.KEYWORD_MAP[kw]
             for kw in self.KEYWORD_MAP
             if ClassifierKeywordRulesMixin._keyword_match(kw, _text_no_quotes)
+            # "hasta qué hora atiende / horario / abre": no es la hora actual (solo filtra "hora").
+            and not (kw == "hora" and _HORA_NO.search(_t_fold) and not _HORA_REAL.search(_t_fold))
+            # "pronóstico del dólar" no es clima.
+            and not (_code_fold(kw).startswith("pronostic") and _PRONOSTICO_ECON.search(_t_fold))
         ]
         if _NONCODE_TEST.search(_text_no_quotes):
             matches = [m for m in matches if m != TaskType.CODE_TESTING.value]
@@ -289,7 +306,9 @@ class ClassifierKeywordRulesMixin:
             duration = time.perf_counter() - start
             _log_router(processed_text[:50], TaskType.NEWS_SEARCH.value, "keywords", 0.6, duration=duration)
             return TaskType.NEWS_SEARCH.value, 0.6
-        if not self._set_keyword_any(CODE_CONTEXT_KEYWORDS, processed_text):
+        # Una proyección ("pronóstico del dólar") no es una cotización: que decida web/chat.
+        if (not self._set_keyword_any(CODE_CONTEXT_KEYWORDS, processed_text)
+                and not _PROYECCION.search(_code_fold(processed_text))):
             for kw in self.FINANCE_KEYWORDS:
                 if ClassifierKeywordRulesMixin._keyword_match(kw, processed_text):
                     duration = time.perf_counter() - start

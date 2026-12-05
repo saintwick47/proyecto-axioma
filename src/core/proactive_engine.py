@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 
 try:
@@ -76,6 +77,7 @@ class ProactiveTrigger:
     task_type: str | None = None
     max_late_minutes: float = 5.0
     updated_at: datetime | None = None
+    approval_fingerprint: str | None = None
 
     def should_fire(self, now: datetime) -> bool:
         if not self.enabled:
@@ -192,6 +194,7 @@ class ProactiveEngine:
             "task_type": trigger.task_type,
             "max_late_minutes": trigger.max_late_minutes,
             "updated_at": trigger.updated_at.isoformat() if trigger.updated_at else None,
+            "approval_fingerprint": trigger.approval_fingerprint,
             "history": trigger.history[-20:],
         }
 
@@ -222,6 +225,7 @@ class ProactiveEngine:
                     max_late_minutes=float(item.get("max_late_minutes", 5.0)),
                     updated_at=(datetime.fromisoformat(item["updated_at"])
                                  if item.get("updated_at") else None),
+                    approval_fingerprint=item.get("approval_fingerprint"),
                     history=list(item.get("history") or [])[-20:], persisted=True,
                 )
                 if not any(t.name == trigger.name for t in self._triggers):
@@ -379,9 +383,26 @@ class ProactiveEngine:
             self.reload_automations()
 
     @staticmethod
+    def _policy_fingerprint(trigger: ProactiveTrigger) -> str:
+        payload = {
+            "query": trigger.query, "interval_minutes": trigger.interval_minutes,
+            "run_at": trigger.run_at.isoformat() if trigger.run_at else None,
+            "run_at_hours": list(trigger.run_at_hours),
+            "allowed_tools": sorted(trigger.allowed_tools),
+            "allowed_paths": sorted(trigger.allowed_paths),
+            "requires_approval": trigger.requires_approval,
+            "max_runs": trigger.max_runs, "task_type": trigger.task_type,
+            "max_late_minutes": trigger.max_late_minutes,
+        }
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+    @staticmethod
     def _automation_block_reason(trigger: ProactiveTrigger) -> str | None:
-        if trigger.requires_approval and not trigger.approved:
-            return "pending_approval"
+        if trigger.requires_approval:
+            if not trigger.approved:
+                return "pending_approval"
+            if trigger.approval_fingerprint != ProactiveEngine._policy_fingerprint(trigger):
+                return "pending_approval"
         if trigger.max_runs is not None and trigger.run_count >= trigger.max_runs:
             return "max_runs"
         return None
@@ -390,6 +411,7 @@ class ProactiveEngine:
         for trigger in self._triggers:
             if trigger.name == name and trigger.persisted:
                 trigger.approved = True
+                trigger.approval_fingerprint = ProactiveEngine._policy_fingerprint(trigger)
                 trigger.enabled = True
                 trigger.updated_at = datetime.now()
                 self._save_automations()
@@ -400,6 +422,7 @@ class ProactiveEngine:
         for trigger in self._triggers:
             if trigger.name == name and trigger.persisted:
                 trigger.approved = False
+                trigger.approval_fingerprint = None
                 trigger.enabled = False
                 trigger.updated_at = datetime.now()
                 self._save_automations()

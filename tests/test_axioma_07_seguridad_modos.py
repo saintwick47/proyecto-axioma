@@ -992,3 +992,126 @@ def test_parser_flags_automatizacion():
         "task_type": "weather_query", "allowed_tools": ["web_search"],
         "allowed_paths": ["/tmp"], "requires_approval": True, "max_runs": 2,
     }
+
+
+# ═══════════════════════════════════════════════════════════════
+# ✅ 2026-12-04 — revisión del paquete "automatizaciones + shadow + guardas"
+# ═══════════════════════════════════════════════════════════════
+def test_automation_sin_tools_usa_solo_las_seguras():
+    """Antes una automatización sin --tools corría con TODAS las tools (lista vacía = sin límite)."""
+    from src.tools_mcp.tool_executor import (
+        AUTOMATION_SAFE_TOOLS, _automation_tool_allowed, reset_automation_policy, set_automation_policy)
+    tok = set_automation_policy([], None)
+    try:
+        for peligrosa in ("terminal_exec", "fs_write", "fs_delete", "fs_move", "sys_open_app", "sys_env"):
+            assert _automation_tool_allowed(peligrosa), peligrosa
+        for segura in AUTOMATION_SAFE_TOOLS:
+            assert _automation_tool_allowed(segura) is None, segura
+    finally:
+        reset_automation_policy(tok)
+    tok = set_automation_policy(["*"], None)         # abrir todo exige pedirlo explícitamente
+    try:
+        assert _automation_tool_allowed("terminal_exec") is None
+    finally:
+        reset_automation_policy(tok)
+
+
+def test_automation_paths_cubren_cualquier_kwarg_y_no_bloquean_texto(tmp_path):
+    from src.tools_mcp.tool_executor import (
+        _automation_path_allowed, _automation_path_candidates, reset_automation_policy, set_automation_policy)
+    tok = set_automation_policy(["fs_write", "web_search", "sys_open_app"], [str(tmp_path)])
+    try:
+        fuera = "/etc/axioma_x"
+        for kw in ({"output_path": fuera}, {"cwd": fuera}, {"paths": [str(tmp_path / "ok"), fuera]},
+                   {"dst": "../../etc/x"}):
+            cand = _automation_path_candidates("fs_write", None, kw)
+            assert _automation_path_allowed(*cand), kw
+        assert _automation_path_allowed(*_automation_path_candidates(
+            "fs_write", None, {"path": str(tmp_path / "a.txt")})) is None
+        # texto libre y nombres de app: no son rutas
+        assert _automation_path_candidates("web_search", None, {"query": "qué es TCP/IP y 10/2"}) == []
+        assert _automation_path_candidates("sys_open_app", None, {"target": "firefox"}) == []
+    finally:
+        reset_automation_policy(tok)
+
+
+def test_automation_terminal_exec_se_niega_con_allowed_paths(tmp_path):
+    import asyncio
+    from src.tools_mcp.tool_executor import get_executor, reset_automation_policy, set_automation_policy
+    tok = set_automation_policy(["terminal_exec"], [str(tmp_path)])
+    try:
+        r = asyncio.run(get_executor().run("terminal_exec", command="ls /etc"))
+        assert not r.success and r.metadata.get("automation_policy_denied") is True
+    finally:
+        reset_automation_policy(tok)
+
+
+def test_system_agent_directo_respeta_la_politica_de_automatizacion(tmp_path):
+    """create_folder/run_program/browser_search no pasan por ToolExecutor: antes salteaban la política."""
+    import time
+    from src.agents.system_agent import SystemAgent
+    from src.tools_mcp.tool_executor import reset_automation_policy, set_automation_policy
+    agent = SystemAgent()
+    tok = set_automation_policy(["web_search"], None)
+    try:
+        r = agent._create_folder({"target": str(tmp_path / "nueva")}, "system_control", time.perf_counter())
+        assert not r.success and "no permitida" in (r.error or "")
+        assert not (tmp_path / "nueva").exists()
+        r = agent._run_program({"target": "ollama list"}, "system_control", time.perf_counter())
+        assert not r.success and "no permitida" in (r.error or "")
+        r = agent._browser_search({"query": "hola"}, "system_control", time.perf_counter())
+        assert not r.success and "no permitida" in (r.error or "")
+    finally:
+        reset_automation_policy(tok)
+
+
+def test_forced_task_type_solo_de_mensajes_de_sistema():
+    import asyncio
+    import time
+    from src.core.dispatcher_process_steps import DispatcherProcessStepsMixin
+    from src.domain.entities import Message, MessageRole
+    from src.router.classifier import IntentClassifier
+
+    class _S(DispatcherProcessStepsMixin):
+        classifier = IntentClassifier(use_embeddings=False)
+
+    s = _S()
+    md = {"forced_task_type": "system_control"}
+    sistema = Message(content="hola", role=MessageRole.SYSTEM, metadata=md)
+    assert asyncio.run(s._preclasificar(sistema, None, time.perf_counter()))[0] == "system_control"
+    usuario = Message(content="hola", role=MessageRole.USER, metadata=md)
+    assert asyncio.run(s._preclasificar(usuario, None, time.perf_counter()))[0] != "system_control"
+
+
+def test_shadow_usa_el_texto_completo_y_no_cachea_fallos(monkeypatch):
+    import src.router.classifier_core as core
+    largo = "necesito saber cómo viene el clima para el fin de semana largo en las sierras de Córdoba"
+    core.set_route_text(largo)
+    assert core._shadow_text(largo[:50]) == largo                       # coincide: texto completo
+    assert core._shadow_text("otra consulta distinta") == "otra consulta distinta"
+    core._f2llm_predict.cache_clear()
+    llamadas = []
+
+    def fake(q):
+        llamadas.append(q)
+        return (None, 0.0, 0.0) if len(llamadas) == 1 else ("weather_query", 0.4, 0.8)
+    monkeypatch.setattr(core, "_f2llm_compute", fake)
+    assert core._f2llm_predict("q")[0] is None            # el fallo NO se memoriza
+    assert core._f2llm_predict("q")[0] == "weather_query"
+    assert core._f2llm_predict("q")[0] == "weather_query" and len(llamadas) == 2   # el acierto sí
+    core._f2llm_predict.cache_clear()
+
+
+def test_router_guardas_no_pisan_rutas_legitimas():
+    from src.router.classifier import IntentClassifier
+    c = IntentClassifier(use_embeddings=False)
+    r = lambda q: c.classify(q)["task_type"]                      # noqa: E731
+    assert r("escribime un script que calcule el 15% de descuento") == "code_generation"
+    assert r("escribime un script para recetas de cocina en python") == "code_generation"
+    assert r("buscá el dólar blue hoy") == "finance_query"       # cotización: dolarapi, no web
+    assert r("buscá el pronóstico del dólar para fin de año") == "web_search"
+    assert r("pronóstico del dólar para diciembre") not in ("weather_query", "finance_query")
+    assert r("¿hasta qué hora atiende el banco hoy en VGB?") not in ("time_query", "weather_query")
+    assert r("qué hora es") == "time_query" and r("decime la hora") == "time_query"
+    assert r("necesito un código de descuento") == "general_chat"
+

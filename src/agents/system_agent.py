@@ -870,7 +870,18 @@ class SystemAgent(BaseAgent):
             return success, text
         return bool(result), str(result)
 
+    @staticmethod
+    def _policy_denied(tool_name: str) -> Optional[str]:
+        """Motivo si una automatización activa niega esta operación directa (sin ToolExecutor)."""
+        from src.tools_mcp.tool_executor import automation_tool_denied
+        return automation_tool_denied(tool_name)
+
     def _browser_search(self, params, task_type, t0):
+                _deny = self._policy_denied("sys_open_app")
+                if _deny:
+                    return AgentResult(success=False, content=f"❌ {_deny}", agent_type=self.AGENT_TYPE,
+                                       model_used="system", task_type=task_type,
+                                       latency_ms=round((time.perf_counter() - t0) * 1000, 2), error=_deny)
                 query = params.get("query", "").strip()
                 if not query:
                     msg = "browser_search requiere una consulta"
@@ -899,6 +910,11 @@ class SystemAgent(BaseAgent):
 
 
     def _create_folder(self, params, task_type, t0):
+                _deny = self._policy_denied("fs_write")
+                if _deny:
+                    return AgentResult(success=False, content=f"❌ {_deny}", agent_type=self.AGENT_TYPE,
+                                       model_used="system", task_type=task_type,
+                                       latency_ms=round((time.perf_counter() - t0) * 1000, 2), error=_deny)
                 target = params.get("target", "").strip()
                 target = re.sub(r"^(una |la )?(carpeta|directorio)\s+", "", target, flags=re.I)
                 target = re.sub(r"^en\s+", "", target, flags=re.I).strip()
@@ -928,6 +944,11 @@ class SystemAgent(BaseAgent):
                                    latency_ms=round((time.perf_counter() - t0) * 1000, 2))
 
     def _run_program(self, params, task_type, t0):
+                _deny = self._policy_denied("terminal_exec")
+                if _deny:
+                    return AgentResult(success=False, content=f"❌ {_deny}", agent_type=self.AGENT_TYPE,
+                                       model_used="system", task_type=task_type,
+                                       latency_ms=round((time.perf_counter() - t0) * 1000, 2), error=_deny)
                 target = params.get("target", "").strip()
                 first = target.split()[0].lower() if target else ""
                 allowed = {"ollama", "dsh", "harness"}
