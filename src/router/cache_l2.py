@@ -337,50 +337,39 @@ class CacheL2:
 
     def _cleanup_expired(self) -> int:
         """
-        Limpia entradas expiradas.
+        Limpia entradas expiradas y SIEMPRE reprograma el cleanup.
 
-        Returns:
-            Número de entradas eliminadas
+        El timer es recursivo: si una excepción o una conexión no disponible
+        corta el método sin reprogramar, el cleanup queda muerto hasta reiniciar
+        el proceso. La reprogramación va en `finally` (salvo cache cerrada).
         """
         if not self._initialized:
             return 0
 
         start = time.time()
-        conn = self._get_connection()
-
-        if not conn:
-            return 0
-
+        conn = None
         try:
+            conn = self._get_connection()
+            if not conn:
+                return 0
+
             with self._lock:
                 now = datetime.now(timezone.utc).isoformat()
 
                 cursor = conn.execute("""
                     DELETE FROM cache_entries
                     WHERE expires_at < ?
-                """, (now,))
-
+                """, (now,)
+                )
                 deleted = cursor.rowcount
                 conn.commit()
 
-                # Registrar métrica de cleanup
                 self._stats["cleanups"] += 1
-                conn.execute("""
-                    INSERT INTO cache_metrics (timestamp, cleanups)
-                    VALUES (?, ?)
-                """, (now, deleted))
-                conn.commit()
-
                 self._last_cleanup = time.time()
-
                 duration = time.time() - start
                 _log_cache("cleanup", "L2", duration=duration, success=True,
                           db_path=str(self.db_path), size=deleted)
                 logger.debug(f"CacheL2 cleanup: {deleted} entradas eliminadas")
-
-                # Re-programar cleanup
-                self._schedule_cleanup()
-
                 return deleted
 
         except Exception as e:
@@ -390,7 +379,10 @@ class CacheL2:
             return 0
 
         finally:
-            self._release_connection(conn)
+            if conn:
+                self._release_connection(conn)
+            if self._initialized:
+                self._schedule_cleanup()
 
     def get(self, key: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         """

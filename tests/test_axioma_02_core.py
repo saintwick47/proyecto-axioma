@@ -291,6 +291,17 @@ class TestDispatcher:
         check("Dispatcher._handler_name('code_generation')", isinstance(name, str) and name,
               f"handler={name}", SECTION)
 
+    def test_shutdown_l3_executor_espera_writes_y_es_idempotente(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from src.core.dispatcher import Dispatcher
+        d = Dispatcher.__new__(Dispatcher)
+        d._l3_write_executor = ThreadPoolExecutor(max_workers=1)
+        d._l3_executor_closed = False
+        future = d._l3_write_executor.submit(lambda: 42)
+        d._shutdown_l3_executor()
+        assert future.result(timeout=2) == 42
+        d._shutdown_l3_executor()
+
 
 class TestModulosExtendidos:
     def test_dispatcher_mixins(self):

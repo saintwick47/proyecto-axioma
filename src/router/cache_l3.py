@@ -340,7 +340,7 @@ class SemanticCacheL3:
 
             set_at = int(time.time())
             value_json = json.dumps(value, ensure_ascii=False)
-            added = 0
+            records = []
             for variant, vec in zip(variants, vectors):
                 if vec is None:
                     continue
@@ -348,7 +348,7 @@ class SemanticCacheL3:
                 if variant_doc_id == original_doc_id:
                     continue
                 vvec = list(vec) if not isinstance(vec, list) else vec
-                variant_record = {
+                records.append({
                     "vector": vvec,
                     "doc_id": variant_doc_id,
                     "query_preview": variant[:80],
@@ -357,15 +357,16 @@ class SemanticCacheL3:
                     "task_type": str(value.get("task_type", "")),
                     "response_cache_key": str(value.get("response_cache_key", "")),
                     "value_json": value_json,
-                }
+                })
                 safe_vid = variant_doc_id.replace("'", "''")
                 self._table.delete(f"doc_id = '{safe_vid}'")
-                self._table.add([variant_record])
-                added += 1
 
-            if added:
+            # Un solo add para todas las variantes: LanceDB es mucho más
+            # eficiente con batch que con un add por registro.
+            if records:
+                self._table.add(records)
                 logger.debug(
-                    f"[L3] Variantes almacenadas: {added} extra para '{query[:40]}'"
+                    f"[L3] Variantes almacenadas: {len(records)} extra para '{query[:40]}'"
                 )
         except Exception as e:
             logger.debug(f"[L3] Variant storage skipped (non-fatal): {type(e).__name__}: {e}")

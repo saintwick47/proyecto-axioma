@@ -25,6 +25,11 @@ import hashlib
 import logging
 import math
 import time
+
+try:  # numpy es opcional: si falta, se conserva el cálculo Python puro
+    import numpy as _np
+except ImportError:  # pragma: no cover — entorno mínimo sin numpy
+    _np = None
 from typing import List, Optional, Tuple
 
 from src.utils.degradation import log_degraded
@@ -74,6 +79,12 @@ class ClassifierEmbeddingMixin:
         return [float(b) / 255.0 for b in hash_bytes]
 
     def _cosine_similarity(self, a: List[float], b: List[float]) -> float:
+        """Similitud coseno; usa numpy si está disponible y cae a Python puro."""
+        if _np is not None:
+            va = _np.asarray(a, dtype=_np.float32)
+            vb = _np.asarray(b, dtype=_np.float32)
+            denom = float(_np.linalg.norm(va) * _np.linalg.norm(vb))
+            return float(_np.dot(va, vb) / denom) if denom else 0.0
         dot_product = sum(x * y for x, y in zip(a, b))
         if dot_product == 0:
             return 0.0
@@ -94,13 +105,32 @@ class ClassifierEmbeddingMixin:
             best_match = None
             best_score = 0.0
             all_scores: List[float] = []  # ✅ v4.8.0: tracking para feature variance
-            for task_type, examples in self._training_vectors.items():
-                for example_vec in examples:
-                    similarity = self._cosine_similarity(text_embedding, example_vec)
-                    all_scores.append(similarity)  # ✅ v4.8.0
-                    if similarity > best_score:
-                        best_score = similarity
-                        best_match = task_type
+            if _np is not None:
+                # Un solo producto matriz-vector: antes se convertían 300+
+                # listas a numpy en cada comparación (el fix puntual no rendía).
+                labels: List[str] = []
+                vectors: List[List[float]] = []
+                for task_type, examples in self._training_vectors.items():
+                    for example_vec in examples:
+                        labels.append(task_type)
+                        vectors.append(example_vec)
+                matrix = _np.asarray(vectors, dtype=_np.float32)
+                query = _np.asarray(text_embedding, dtype=_np.float32)
+                dots = matrix @ query
+                norms = _np.linalg.norm(matrix, axis=1) * _np.linalg.norm(query)
+                scores = _np.divide(dots, norms, out=_np.zeros_like(dots), where=norms != 0)
+                all_scores = scores.tolist()
+                if len(all_scores) and float(scores.max()) > best_score:
+                    best_score = float(scores.max())
+                    best_match = labels[int(scores.argmax())]
+            else:
+                for task_type, examples in self._training_vectors.items():
+                    for example_vec in examples:
+                        similarity = self._cosine_similarity(text_embedding, example_vec)
+                        all_scores.append(similarity)  # ✅ v4.8.0
+                        if similarity > best_score:
+                            best_score = similarity
+                            best_match = task_type
             # ✅ v4.8.0: registrar std de features para ajuste dinámico del threshold
             self._record_feature_std(all_scores)
             duration = time.perf_counter() - start

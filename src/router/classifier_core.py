@@ -42,6 +42,11 @@ import threading
 from collections import OrderedDict
 from contextvars import ContextVar
 from typing import Optional, Dict, Any, List, Tuple
+
+try:  # numpy opcional; el fallback Python mantiene el comportamiento
+    import numpy as _np
+except ImportError:  # pragma: no cover — entorno mínimo sin numpy
+    _np = None
 from pathlib import Path
 from datetime import datetime
 from config.paths import Paths
@@ -241,6 +246,13 @@ def _f2llm_compute(query: str) -> tuple[str | None, float, float]:
             return None, 0.0, 0.0
         coef = model["coef"]
         intercept = model["intercept"]
+        if _np is not None:
+            scores_arr = _np.asarray(coef, dtype=_np.float32) @ _np.asarray(emb, dtype=_np.float32)
+            scores_arr = scores_arr + _np.asarray(intercept, dtype=_np.float32)
+            order = _np.argsort(-scores_arr)
+            top = int(order[0])
+            margin = float(scores_arr[top] - scores_arr[order[1]]) if len(order) > 1 else 1.0
+            return str(model["labels"][top]), margin, float(scores_arr[top])
         scores = [sum(a * b for a, b in zip(row, emb, strict=True)) + b
                   for row, b in zip(coef, intercept, strict=True)]
         order = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)

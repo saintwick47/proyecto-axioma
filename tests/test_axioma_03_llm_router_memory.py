@@ -346,6 +346,18 @@ class TestCacheL2:
         c2 = get_cache_l2()
         check("get_cache_l2()", c2 is not None, type(c2).__name__, SECTION)
 
+    def test_cleanup_reprograma_aunque_no_haya_conexion(self, tmp_path, monkeypatch):
+        from src.router.cache_l2 import CacheL2
+        c = CacheL2(db_path=tmp_path / "cleanup.db")
+        try:
+            calls = []
+            monkeypatch.setattr(c, "_schedule_cleanup", lambda: calls.append(1))
+            monkeypatch.setattr(c, "_get_connection", lambda: None)
+            assert c._cleanup_expired() == 0
+            assert calls, "el timer debe reprogramarse aunque no haya conexión"
+        finally:
+            c.close()
+
 
 class TestLanceDBRace:
     """Regresión 2026-08-25: 'Table already exists' por inits concurrentes
@@ -997,3 +1009,74 @@ class TestNumCtxEstable:
               opts.get("num_predict", 0) <= 560 and opts.get("num_ctx") == 2048,
               str(opts), SECTION)
         assert "num_predict" in opts and "num_ctx" in opts and opts["num_predict"] <= 560
+
+
+class TestVectorizacionOpcional:
+    def test_coseno_numpy_y_fallback_coinciden(self, monkeypatch):
+        import src.router.classifier_embedding as ce
+
+        mixin = ce.ClassifierEmbeddingMixin()
+        a, b = [1.0, 2.0, 3.0], [3.0, 2.0, 1.0]
+        con_numpy = mixin._cosine_similarity(a, b)
+        monkeypatch.setattr(ce, "_np", None)
+        sin_numpy = mixin._cosine_similarity(a, b)
+        assert abs(con_numpy - sin_numpy) < 1e-6
+
+    def test_f2llm_numpy_y_fallback_coinciden(self, monkeypatch):
+        import src.memory.embedding_model_singleton as singleton
+        import src.router.classifier_core as core
+
+        class Modelo:
+            def embed(self, _query):
+                return [1.0, 0.2]
+
+        monkeypatch.setattr(core, "_load_shadow_model", lambda: {
+            "coef": [[1.0, 0.0], [0.0, 1.0]],
+            "intercept": [0.0, 0.0],
+            "labels": ["a", "b"],
+        })
+        monkeypatch.setattr(singleton, "get_embedding_model", lambda: Modelo())
+        con_numpy = core._f2llm_compute("x")
+        monkeypatch.setattr(core, "_np", None)
+        sin_numpy = core._f2llm_compute("x")
+        assert con_numpy[0] == sin_numpy[0] == "a"
+        assert abs(con_numpy[1] - sin_numpy[1]) < 1e-5
+        assert abs(con_numpy[2] - sin_numpy[2]) < 1e-5
+
+
+class TestL3VariantesBatch:
+    def test_variantes_se_guardan_en_un_solo_add(self, monkeypatch):
+        import hashlib
+
+        import src.memory.multi_query as mq
+        import src.router.cache_l3 as c3
+        from src.router.cache_l3 import SemanticCacheL3
+
+        class Tabla:
+            def __init__(self):
+                self.deletes = []
+                self.adds = []
+
+            def delete(self, where):
+                self.deletes.append(where)
+
+            def add(self, records):
+                self.adds.append(records)
+
+        class Modelo:
+            def embed_batch(self, variantes):
+                return [[1.0, 0.0] for _ in variantes]
+
+        tabla = Tabla()
+        cache = object.__new__(SemanticCacheL3)
+        cache._table = tabla
+        monkeypatch.setattr(c3, "get_embedding_model", lambda: Modelo())
+        monkeypatch.setattr(mq, "expand_query", lambda q, max_variants=4: [q, q + " variante"])
+        monkeypatch.setattr(c3.settings, "multi_query_store_l3_variants", True, raising=False)
+        monkeypatch.setattr(c3.settings, "multi_query_min_length", 1, raising=False)
+        monkeypatch.setattr(c3.settings, "multi_query_max_variants", 2, raising=False)
+        original = hashlib.sha256(b"consulta").hexdigest()[:32]
+        cache._store_l3_variants("consulta", {"task_type": "x"}, original, 123)
+        assert len(tabla.deletes) == 1
+        assert len(tabla.adds) == 1
+        assert len(tabla.adds[0]) == 1

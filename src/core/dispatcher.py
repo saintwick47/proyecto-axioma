@@ -22,6 +22,7 @@
 # ruteo, caché multicapa, circuit breaker, validación post-dispatch,
 # aprendizaje continuo (FeedbackLoop) y el router interno (_dispatch).
 # ──────────────────────────────────────────────────────────────────────────────
+import atexit
 import logging
 import asyncio
 from typing import Optional, Dict, Any, Callable
@@ -222,6 +223,8 @@ class Dispatcher(DispatcherDistributedMixin, DispatcherHandlersMixin, Dispatcher
         self._l3_write_executor = ThreadPoolExecutor(
             max_workers=2, thread_name_prefix="dispatcher-l3-write",
         )
+        self._l3_executor_closed = False
+        atexit.register(self._shutdown_l3_executor)
 
         # ✅ plan_memory (B, 2026-08-29): gateways de memoria POR SESIÓN para el
         # write-path centralizado (_record_exchange). Cache acotado — las
@@ -369,6 +372,20 @@ class Dispatcher(DispatcherDistributedMixin, DispatcherHandlersMixin, Dispatcher
 
     # ── Cache / Metrics classmethods ─────────────────────────────────────────
     @classmethod
+    def _shutdown_l3_executor(self) -> None:
+        """Cierra el executor L3 una sola vez y espera los writes pendientes.
+
+        Sin esto, un proceso que termina con writes en vuelo puede perder
+        entradas de cache. Es idempotente y se registra en atexit.
+        """
+        if getattr(self, "_l3_executor_closed", True):
+            return
+        self._l3_executor_closed = True
+        try:
+            self._l3_write_executor.shutdown(wait=True, cancel_futures=False)
+        except Exception as exc:  # pragma: no cover — solo en interpreter shutdown
+            log_degraded(logger, exc, "Dispatcher._shutdown_l3_executor")
+
     def _get_routing_cache(cls, size: int = 500) -> RoutingCache:
         with cls._cache_lock:
             if cls._routing_cache is None:
