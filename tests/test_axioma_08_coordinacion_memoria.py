@@ -291,6 +291,29 @@ class TestCrossModelCheckpoint:
               len(conts) == 1 and primer_estado == "resumed",
               str(conts), SECTION)
 
+    def test_wait_for_result_con_args_del_productor(self):
+        """Regresión: producer_args no deben pisar caller/timeout/task_id."""
+        from src.core.agent_coordinator import AgentCoordinator
+        fs = FakeSwap()
+        coord = AgentCoordinator(swap=fs, guard=FakeGuard(), board=None, allow_parallel=False)
+
+        def productor(m, x, y):
+            return {"dato": f"{m}:{x}:{y}"}
+
+        out = coord.wait_for_result(
+            producer=productor,
+            producer_model="qwen2.5-coder:7b",
+            consumer_state={"nombre": "A"},
+            consumer_model="qwen3:8b",
+            continuation_fn=lambda state, result: result["dato"],
+            producer_args=(2,),
+            producer_kwargs={"y": 3},
+            caller="cruzado",
+        )
+        assert out["success"] is True, out
+        assert out["result"] == "qwen2.5-coder:7b:2:3"
+
+
     def test_continuacion_persistida_no_se_pierde(self):
         """El checkpoint se guarda ANTES del swap del productor (no se pierde el hilo)."""
         from src.core.agent_coordinator import AgentCoordinator

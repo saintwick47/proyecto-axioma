@@ -856,7 +856,11 @@ class DispatcherHandlersExtraMixin(DispatcherHandlersExtraCodeMixin, DispatcherP
                 if shot.success:
                     _SHOT_PATH = "/tmp/axioma_screenshot.png"
                     try:
-                        fb64 = base64.b64encode(open(_SHOT_PATH, "rb").read()).decode("utf-8")
+                        def _leer_screenshot() -> str:
+                            with open(_SHOT_PATH, "rb") as fh:
+                                return base64.b64encode(fh.read()).decode("utf-8")
+
+                        fb64 = await asyncio.to_thread(_leer_screenshot)
                         result = await asyncio.to_thread(
                             vision.execute,
                             message,

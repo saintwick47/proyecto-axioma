@@ -358,6 +358,22 @@ class TestCacheL2:
         finally:
             c.close()
 
+    def test_key_original_no_guarda_la_clave_completa(self, tmp_path):
+        from src.router.cache_l2 import CacheL2
+        c = CacheL2(db_path=tmp_path / "key.db")
+        try:
+            assert c.set("x" * 5000, {"a": 1})
+            conn = c._get_connection()
+            try:
+                largo = conn.execute(
+                    "SELECT length(key_original) FROM cache_entries"
+                ).fetchone()[0]
+            finally:
+                c._release_connection(conn)
+            assert largo <= c.MAX_KEY_ORIGINAL_STORED
+        finally:
+            c.close()
+
 
 class TestLanceDBRace:
     """Regresión 2026-08-25: 'Table already exists' por inits concurrentes

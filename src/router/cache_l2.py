@@ -122,6 +122,7 @@ class CacheL2:
 
     # Límites de seguridad
     MAX_KEY_LENGTH = 100000  # ✅ v0.5.1: Aumentado de 256 a 100000 para queries con archivos adjuntos
+    MAX_KEY_ORIGINAL_STORED = 256  # columna de diagnóstico: no se lee; no guardar 100 KB por fila
     MAX_VALUE_SIZE = 50000   # 50KB máximo por entrada
     DEFAULT_TTL = 3600       # 1 hora por defecto
     CLEANUP_INTERVAL = 300   # Cleanup cada 5 minutos
@@ -546,7 +547,8 @@ class CacheL2:
                         INSERT INTO cache_entries
                         (key_hash, key_original, value_json, created_at, expires_at, size_bytes, last_accessed, access_count)
                         VALUES (?, ?, ?, ?, ?, ?, ?, 0)
-                    """, (key_hash, key, value_json, created_at, expires_at, size_bytes, created_at))
+                    """, (key_hash, key[:self.MAX_KEY_ORIGINAL_STORED], value_json,
+                             created_at, expires_at, size_bytes, created_at))
 
                 conn.commit()
 

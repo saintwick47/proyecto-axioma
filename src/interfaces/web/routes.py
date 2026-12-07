@@ -369,7 +369,7 @@ async def _guardar_con_tope(archivo: UploadFile, destino: Path) -> tuple[int, bo
                 f.close()
                 destino.unlink(missing_ok=True)
                 return 0, True
-            f.write(trozo)
+            await asyncio.to_thread(f.write, trozo)
     return escrito, False
 
 

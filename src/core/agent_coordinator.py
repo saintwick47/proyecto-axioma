@@ -436,14 +436,15 @@ class AgentCoordinator:
                 f"producer:{caller}", producer_model,
             )
 
+        # Los args del productor se capturan en el lambda: pasarlos como
+        # posicionales después de caller= los ligaba a `caller` y producía
+        # TypeError: multiple values for argument 'caller'.
         prod = self.run_on_model(
             producer_model,
-            lambda m, *a, **k: producer(m, *a, **k),
+            lambda m: producer(m, *(producer_args or ()), **(producer_kwargs or {})),
             caller=f"producer:{caller}",
             timeout=timeout,
             task_id=producer_task_id,
-            * (producer_args or ()),
-            **(producer_kwargs or {}),
         )
         if not prod.get("success"):
             logger.error(

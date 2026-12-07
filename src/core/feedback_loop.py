@@ -882,13 +882,16 @@ class FeedbackLoop:
         async with self._lock:
             records = list(self._records.values())
 
-        if format == "json":
-            with open(output_path, "w", encoding="utf-8") as f:
-                json.dump([r.to_dict() for r in records], f, indent=2, ensure_ascii=False)
-        else:  # jsonl
-            with open(output_path, "w", encoding="utf-8") as f:
-                for record in records:
-                    f.write(json.dumps(record.to_dict(), ensure_ascii=False) + "\n")
+        def _escribir() -> None:
+            if format == "json":
+                with open(output_path, "w", encoding="utf-8") as f:
+                    json.dump([r.to_dict() for r in records], f, indent=2, ensure_ascii=False)
+            else:  # jsonl
+                with open(output_path, "w", encoding="utf-8") as f:
+                    for record in records:
+                        f.write(json.dumps(record.to_dict(), ensure_ascii=False) + "\n")
+
+        await asyncio.to_thread(_escribir)
 
         logger.info(f"Exported {len(records)} feedback records to {output_path}")
         return len(records)

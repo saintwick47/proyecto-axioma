@@ -16,6 +16,7 @@
 # ✅ CORREGIDO: Importación consistente desde routes.py (router singleton, helpers, modelos)
 # ✅ CORREGIDO: Distribución 50/50 de responsabilidades entre archivos
 # ✅ COMPLETO: ~520 líneas — SIN OMISIONES — PROTOCOLO CUMPLIDO
+import asyncio
 import os
 import time
 from fastapi.responses import JSONResponse, FileResponse
@@ -579,8 +580,8 @@ async def get_attempt_history(session_id: str):
         for entry in history:
             filepath = entry["file"]
             if os.path.isfile(filepath):
-                with open(filepath, "r", encoding="utf-8", errors="replace") as f:
-                    content = f.read()
+                content = await asyncio.to_thread(
+                    Path(filepath).read_text, encoding="utf-8", errors="replace")
                 attempts.append({
                     "attempt": entry["attempt"],
                     "lines": content.count("\n") + 1,
@@ -591,8 +592,8 @@ async def get_attempt_history(session_id: str):
         # Incluir script.py actual como "final"
         script_path = os.path.join(workspace, "script.py")
         if os.path.isfile(script_path):
-            with open(script_path, "r", encoding="utf-8", errors="replace") as f:
-                content = f.read()
+            content = await asyncio.to_thread(
+                Path(script_path).read_text, encoding="utf-8", errors="replace")
             attempts.append({
                 "attempt": "final",
                 "lines": content.count("\n") + 1,
